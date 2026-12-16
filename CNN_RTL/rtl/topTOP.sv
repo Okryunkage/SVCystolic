@@ -10,6 +10,7 @@ module topTOP#(
 	parameter int clockHz =100_000_000,baud =8_000_000,
 	parameter int timeoutClocks =clockHz/2,
 	parameter bit modelSel =1'b0,//MC mask SNG: 0 = LUT, 1 = MUX
+	parameter bit systolicConv =1'b0,//Conv layers: 0 = convCore, 1 = convCoreSA (systolic array)
 	parameter parameterDir ="data/mcdc_int8_fixed")(
 	input logic clk,resetN,uartRX,
 	output wire logic uartTX,
@@ -51,7 +52,7 @@ module topTOP#(
 		.clk(clk),.rst(rst),.rx(uartRX),.tx(uartTX),
 		.rxData(rxData),.rxValid(rxValid),.rxError(rxError),
 		.txStart(txStart),.txData(txData),.txBusy(txBusy),.txDone(txDone));
-	mnistBRAMTOP#(.parameterDir(parameterDir)) nn(
+	mnistBRAMTOP#(.systolicConv(systolicConv),.parameterDir(parameterDir)) nn(
 		.clk(clk),.rst(rst),.start(state==START_INFER),.mcMode(mcRequest),.modelSel(modelSel),
 		.imgWriteEnable(imgWriteEnable),.imgWriteAddress(pixelIndex),.imgWriteData(rxData),
 		.imgReady(imgReady),.imgLoaded(imgLoaded),.imgLoadError(imgLoadError),

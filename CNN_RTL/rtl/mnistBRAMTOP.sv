@@ -5,6 +5,7 @@ module mnistBRAMTOP#(
 	parameter int fcTile =5,
 	parameter int dropProb1 =2,//Conv1 channel drop probability = dropProb1/16
 	parameter int dropProb2 =3,//Conv2 channel drop probability = dropProb2/16
+	parameter bit systolicConv =1'b0,//0: convInputReader+convCore, 1: convCoreSA (systolic array)
 	parameter parameterDir ="data/mcdc_int8_fixed")(
 	input logic clk,rst,start,mcMode,
 	input logic modelSel,//MC mask SNG: 0 = LUT, 1 = MUX
@@ -142,24 +143,39 @@ module mnistBRAMTOP#(
 
 	//##################################################
 	//Conv1: image (28x28x1) -> featureMemory1 (14x14x8)
-	convInputReader#(.inChannels(1),.inHeight(28),.inWidth(28),.inputLanes(1),.dataWidth(8),
-		.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1)) reader1(
-		.clk(clk),.rst(rst),.requestEnable(requestEnable1),.requestTerm(requestTerm1),
-		.requestRow(requestRow1),.requestColumn(requestColumn1),
-		.readEnable(imageReadEnable),.readAddress(imageReadAddress),
-		.readValid(imageReadValid),.readData(imageReadData),.outValid(inputValid1),.outData(inputData1));
 	paramMEM#(.tile(tile),.inChannels(1),.outChannels(8),.kernelH(3),.kernelW(3),.wWidth(8),.bWidth(8),
 		.wInitFile({parameterDir,"/conv1_w.mem"}),.bInitFile({parameterDir,"/conv1_b.mem"})) conv1Memory(
 		.clk(clk),.waddr(waddr1),.baddr(baddr1),.wdata(wdata1),.bdata(bdata1));
-	convCore#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
-		.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1),
-		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
-		.biasShift(5),.requantShift(7),.inSigned(1'b1),
-		.poolKernelSize(2),.poolStride(2)) conv1(
-		.clk(clk),.rst(rst),.start(state==START1),.channelMask(usedMask1),
-		.requestEnable(requestEnable1),.requestTerm(requestTerm1),.requestRow(requestRow1),.requestColumn(requestColumn1),
-		.inValid(inputValid1),.inData(inputData1),.wdata(wdata1),.bdata(bdata1),.waddr(waddr1),.baddr(baddr1),
-		.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1));
+	if(!systolicConv)begin:CONV1_SERIAL
+		convInputReader#(.inChannels(1),.inHeight(28),.inWidth(28),.inputLanes(1),.dataWidth(8),
+			.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1)) reader1(
+			.clk(clk),.rst(rst),.requestEnable(requestEnable1),.requestTerm(requestTerm1),
+			.requestRow(requestRow1),.requestColumn(requestColumn1),
+			.readEnable(imageReadEnable),.readAddress(imageReadAddress),
+			.readValid(imageReadValid),.readData(imageReadData),.outValid(inputValid1),.outData(inputData1));
+		convCore#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
+			.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1),
+			.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
+			.biasShift(5),.requantShift(7),.inSigned(1'b1),
+			.poolKernelSize(2),.poolStride(2)) conv1(
+			.clk(clk),.rst(rst),.start(state==START1),.channelMask(usedMask1),
+			.requestEnable(requestEnable1),.requestTerm(requestTerm1),.requestRow(requestRow1),.requestColumn(requestColumn1),
+			.inValid(inputValid1),.inData(inputData1),.wdata(wdata1),.bdata(bdata1),.waddr(waddr1),.baddr(baddr1),
+			.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1));
+	end
+	else begin:CONV1_SYSTOLIC
+		//9x8 systolic array; reads the image memory directly in raster order.
+		convCoreSA#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
+			.kernelH(3),.kernelW(3),.inputLanes(1),
+			.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
+			.biasShift(5),.requantShift(7),.inSigned(1'b1),
+			.poolKernelSize(2),.poolStride(2)) conv1(
+			.clk(clk),.rst(rst),.start(state==START1),.channelMask(usedMask1),
+			.readEnable(imageReadEnable),.readAddress(imageReadAddress),
+			.readValid(imageReadValid),.readData(imageReadData),
+			.wdata(wdata1),.bdata(bdata1),.waddr(waddr1),.baddr(baddr1),
+			.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1));
+	end
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c1OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
@@ -172,24 +188,39 @@ module mnistBRAMTOP#(
 
 	//##################################################
 	//Conv2: featureMemory1 (14x14x8) -> featureMemory2 (7x7x16)
-	convInputReader#(.inChannels(8),.inHeight(14),.inWidth(14),.inputLanes(tile),.dataWidth(8),
-		.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1)) reader2(
-		.clk(clk),.rst(rst),.requestEnable(requestEnable2),.requestTerm(requestTerm2),
-		.requestRow(requestRow2),.requestColumn(requestColumn2),
-		.readEnable(linkReadEnable),.readAddress(linkReadAddress),
-		.readValid(linkReadValid),.readData(linkReadData),.outValid(inputValid2),.outData(inputData2));
 	paramMEM#(.tile(tile),.inChannels(8),.outChannels(16),.kernelH(3),.kernelW(3),.wWidth(8),.bWidth(8),
 		.wInitFile({parameterDir,"/conv2_w.mem"}),.bInitFile({parameterDir,"/conv2_b.mem"})) conv2Memory(
 		.clk(clk),.waddr(waddr2),.baddr(baddr2),.wdata(wdata2),.bdata(bdata2));
-	convCore#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
-		.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1),
-		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
-		.biasShift(5),.requantShift(8),.inSigned(1'b0),
-		.poolKernelSize(2),.poolStride(2)) conv2(
-		.clk(clk),.rst(rst),.start(state==START2),.channelMask(usedMask2),
-		.requestEnable(requestEnable2),.requestTerm(requestTerm2),.requestRow(requestRow2),.requestColumn(requestColumn2),
-		.inValid(inputValid2),.inData(inputData2),.wdata(wdata2),.bdata(bdata2),.waddr(waddr2),.baddr(baddr2),
-		.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2));
+	if(!systolicConv)begin:CONV2_SERIAL
+		convInputReader#(.inChannels(8),.inHeight(14),.inWidth(14),.inputLanes(tile),.dataWidth(8),
+			.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1)) reader2(
+			.clk(clk),.rst(rst),.requestEnable(requestEnable2),.requestTerm(requestTerm2),
+			.requestRow(requestRow2),.requestColumn(requestColumn2),
+			.readEnable(linkReadEnable),.readAddress(linkReadAddress),
+			.readValid(linkReadValid),.readData(linkReadData),.outValid(inputValid2),.outData(inputData2));
+		convCore#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
+			.kernelH(3),.kernelW(3),.strideH(1),.strideW(1),.padH(1),.padW(1),
+			.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
+			.biasShift(5),.requantShift(8),.inSigned(1'b0),
+			.poolKernelSize(2),.poolStride(2)) conv2(
+			.clk(clk),.rst(rst),.start(state==START2),.channelMask(usedMask2),
+			.requestEnable(requestEnable2),.requestTerm(requestTerm2),.requestRow(requestRow2),.requestColumn(requestColumn2),
+			.inValid(inputValid2),.inData(inputData2),.wdata(wdata2),.bdata(bdata2),.waddr(waddr2),.baddr(baddr2),
+			.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2));
+	end
+	else begin:CONV2_SYSTOLIC
+		//Same 9x8 array shape; one pass per input channel (8 passes per output tile).
+		convCoreSA#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
+			.kernelH(3),.kernelW(3),.inputLanes(tile),
+			.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
+			.biasShift(5),.requantShift(8),.inSigned(1'b0),
+			.poolKernelSize(2),.poolStride(2)) conv2(
+			.clk(clk),.rst(rst),.start(state==START2),.channelMask(usedMask2),
+			.readEnable(linkReadEnable),.readAddress(linkReadAddress),
+			.readValid(linkReadValid),.readData(linkReadData),
+			.wdata(wdata2),.bdata(bdata2),.waddr(waddr2),.baddr(baddr2),
+			.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2));
+	end
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c2OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
