@@ -19,6 +19,7 @@ accelerators intended for simulation and FPGA implementation.
 
 ```text
 .
+├── CNN_RTL/    # MNIST CNN accelerator with MC-dropout (Nexys A7)
 ├── systolic/   # Proposed systolic-array design
 ├── uart/       # UART modules for FPGA testing
 ├── RO-TRNG/    # Ring oscillator–based true random number generator
@@ -28,6 +29,7 @@ accelerators intended for simulation and FPGA implementation.
 
 | Directory | Description |
 |---|---|
+| `CNN_RTL/` | SystemVerilog MNIST CNN accelerator (conv–pool ×2 + FC) with UART host interface and RO-TRNG–based MC-dropout channel masks; includes constraints and the int8 model |
 | `systolic/` | Proposed systolic-array architecture and related design files |
 | `uart/` | UART modules used to test the proposed designs on FPGA hardware |
 | `RO-TRNG/` | Ring Oscillator–based True Random Number Generator design |

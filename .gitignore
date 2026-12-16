@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Simulation outputs (Icarus Verilog / Verilator / GTKWave)
+*.vcd
+*.fst
+*.vvp
+*.ghw
+out
+out[0-9]*
+!out[0-9]*.*
+obj_dir/
+.build/
+
+
+# Vivado generated files
+.Xil/
+*.jou
+*.log
+*.str
+*.cache/
+*.hw/
+*.runs/
+*.sim/
+*.ip_user_files/
+*.gen/
+webtalk*
+usage_statistics_webtalk.*
+vivado_pid*.zip
+
+# Editor / OS
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
