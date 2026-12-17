@@ -36,3 +36,6 @@ vivado_pid*.zip
 *~
 .DS_Store
 Thumbs.db
+
+# Vivado simulation database
+*.pb

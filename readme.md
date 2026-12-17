@@ -19,22 +19,46 @@ accelerators intended for simulation and FPGA implementation.
 
 ```text
 .
-├── CNN_RTL/    # MNIST CNN accelerator with MC-dropout (Nexys A7)
-├── systolic/   # Proposed systolic-array design
-├── uart/       # UART modules for FPGA testing
-├── RO-TRNG/    # Ring oscillator–based true random number generator
-├── NNmodel/    # Neural-network models and RTL implementations
-└── FPGA/       # FPGA projects, constraints, and implementation files
+├── common/              # Shared by every design (one copy only)
+│   ├── include/         # ceillog2.vh, parameter.vh, ascii.vh, sevenseg.vh
+│   ├── rtl/             # UART (tickgen/receive/transmit), SYNCff/SYNCpulse, seg8Ascii, bin2decASCII
+│   └── sim/             # Simulation models of vendor primitives (XPM SPRAM, LUT6)
+├── ip/                  # Reusable blocks with their own testbenches
+│   ├── systolic/        # Proposed systolic-array PE/array designs
+│   ├── uart/            # UART development versions and testbenches
+│   └── rng/             # Ring-oscillator TRNG and stochastic number generators
+├── designs/             # Complete accelerators
+│   ├── cnn_mnist/       # MNIST CNN with MC-dropout (convCore / systolic convCoreSA)
+│   └── mlp_mnist/       # MNIST MLP RTL and testbenches
+├── boards/              # Board-specific tops, constraints and memory setups
+│   ├── nexysA7/         # Nexys A7-100T
+│   └── axku062/         # AXKU062 (Kintex UltraScale)
+├── models/              # PyTorch training, quantization and parameter export
+└── scripts/             # runAll.sh, vivadoAddSources.tcl
 ```
 
 | Directory | Description |
 |---|---|
-| `CNN_RTL/` | SystemVerilog MNIST CNN accelerator (conv–pool ×2 + FC) with UART host interface and RO-TRNG–based MC-dropout channel masks; includes constraints and the int8 model |
-| `systolic/` | Proposed systolic-array architecture and related design files |
-| `uart/` | UART modules used to test the proposed designs on FPGA hardware |
-| `RO-TRNG/` | Ring Oscillator–based True Random Number Generator design |
-| `NNmodel/` | Neural-network models, parameter export tools, and RTL implementations |
-| `FPGA/` | FPGA project files, constraints, synthesis, and implementation resources |
+| `common/` | Single copy of the shared Verilog headers, UART/sync/display blocks and simulation models |
+| `ip/systolic/` | Proposed systolic-array architecture (`rtl/`, revised `rtlREV/`, testbenches, Yosys schematics) |
+| `ip/uart/` | UART development versions and their testbenches (the released versions live in `common/rtl/`) |
+| `ip/rng/` | Ring Oscillator–based True Random Number Generator and SNG blocks |
+| `designs/cnn_mnist/` | SystemVerilog MNIST CNN accelerator (conv–pool ×2 + FC) with UART host interface and MC-dropout channel masks; `systolicConv=1` selects the systolic conv core |
+| `designs/mlp_mnist/` | MNIST MLP RTL and testbenches |
+| `boards/` | Per-board FPGA designs (`rtl/<design>/`), constraints, memory setups and board testbenches |
+| `models/` | Neural-network models, quantization and parameter export tools |
+| `scripts/` | Repository-wide helper scripts |
+
+### Source lists (`files.f`)
+
+Shared blocks are no longer copied into each design folder. Every FPGA design
+has a `files.f` that lists its own files plus the `common/` and `ip/` files it
+uses (paths relative to the repository root). To add them to a Vivado project:
+
+```tcl
+source <repo>/scripts/vivadoAddSources.tcl
+addSources designs/cnn_mnist/files.f
+```
 
 ## Requirements
 
@@ -77,6 +101,13 @@ Example:
 ```bash
 chmod +x run.sh
 ./run.sh
+```
+
+To run every testbench in the repository without opening waveform viewers:
+
+```bash
+scripts/runAll.sh             # all scripts
+scripts/runAll.sh ip/systolic # one folder
 ```
 
 > [!WARNING]
