@@ -1,10 +1,10 @@
 `timescale 1ns/1ps
 
-//Bit-exact comparison: convInputReader+convCore (reference) vs convCoreSA (systolic).
+//Bit-exact comparison: convInputReader+convCore (reference) vs convLayer (systolic).
 //Both cores read the same random feature map and the same random weights/biases, run with the
 //same random channel mask, and every pooled write (address + data) must match in order.
 //Override the layer shape with -G<PARAM>=<value>.
-module tb_convCoreSA#(
+module tb_convLayer#(
 	parameter int TILE=8, IN_CH=8, OUT_CH=16, H=14, W=14, LANES=8,
 	parameter bit IN_SIGNED=1'b0,
 	parameter int RQ_SHIFT=8, B_SHIFT=5,
@@ -90,7 +90,7 @@ module tb_convCoreSA#(
 		.outWriteEnable(refWrite), .outWriteAddress(refWriteAddress), .outData(refOutData));
 
 	//########################################
-	//##       Systolic: convCoreSA         ##
+	//##       Systolic: convLayer         ##
 	//########################################
 	wire                                         saReadEnable;
 	wire         [(memAddrW-1):0]                saReadAddress;
@@ -103,7 +103,7 @@ module tb_convCoreSA#(
 	wire                                         saBusy, saDone, saWrite;
 	wire         [(outAddrW-1):0]                saWriteAddress;
 	wire         [(actWidth-1):0]                saOutData[0:(TILE-1)];
-	//The systolic array is outside convCoreSA (shared in the real top); this test gives it its own.
+	//The systolic array is outside convLayer (shared in the real top); this test gives it its own.
 	localparam int arrayDataWidth =dataWidth+1;
 	localparam int psumWidth      =arrayDataWidth+1+wWidth+$clog2(kernelH*kernelW)+1;
 	wire                                         arrayWeightLoad, arrayInValid, arrayOutValid;
@@ -119,7 +119,7 @@ module tb_convCoreSA#(
 		.inValid(arrayInValid), .inData(arrayInData),
 		.outValid(arrayOutValid), .outData(arrayOutData));
 
-	convCoreSA#(
+	convLayer#(
 		.tile(TILE), .inChannels(IN_CH), .outChannels(OUT_CH), .inHeight(H), .inWidth(W),
 		.kernelH(kernelH), .kernelW(kernelW), .inputLanes(LANES),
 		.dataWidth(dataWidth), .wWidth(wWidth), .bWidth(bWidth), .accWidth(accWidth), .actWidth(actWidth),
@@ -231,7 +231,7 @@ module tb_convCoreSA#(
 				run,mask,refRecords.size(),nonZero,saturated,refCycles,saCycles,real'(refCycles)/real'(saCycles));
 		end
 
-		if(errors==0) $display("PASS: convCoreSA matches convCore bit-exactly (%0d runs)",RUNS);
+		if(errors==0) $display("PASS: convLayer matches convCore bit-exactly (%0d runs)",RUNS);
 		else          $display("FAIL: %0d mismatches",errors);
 		$finish;
 	end

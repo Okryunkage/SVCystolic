@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 
-//Bit-exact comparison: fcInputReader+fcCore (reference) vs fcInputReader+fcCoreSA on a 9x8 array.
+//Bit-exact comparison: fcInputReader+fcCore (reference) vs fcInputReader+fcLayer on a 9x8 array.
 //Random feature map (16x7x7, 8 lanes per word), random weights and biases; outData must match.
-module tb_fcCoreSA#(
+module tb_fcLayer#(
 	parameter int TILE=5, IN_NUM=784, OUT_NUM=10,
 	parameter int B_SHIFT=4,
 	parameter int W_RANGE=128,//Random weights are drawn from -W_RANGE..W_RANGE-1
@@ -65,7 +65,7 @@ module tb_fcCoreSA#(
 		.busy(refBusy), .done(refDone), .outData(refOut));
 
 	//########################################
-	//##     fcCoreSA + its own array       ##
+	//##     fcLayer + its own array       ##
 	//########################################
 	wire                                     arrayWeightLoad, arrayInValid, arrayOutValid;
 	wire         [($clog2(rows)-1):0]        arrayWeightRow;
@@ -73,7 +73,7 @@ module tb_fcCoreSA#(
 	wire signed  [(arrayDataWidth-1):0]      arrayInData[0:(rows-1)];
 	wire signed  [(psumWidth-1):0]           arrayOutData[0:(cols-1)];
 
-	fcCoreSA#(.tile(TILE), .inNum(IN_NUM), .outNum(OUT_NUM), .dataWidth(dataWidth), .bWidth(bWidth),
+	fcLayer#(.tile(TILE), .inNum(IN_NUM), .outNum(OUT_NUM), .dataWidth(dataWidth), .bWidth(bWidth),
 		.accWidth(accWidth), .biasShift(B_SHIFT), .rows(rows), .arrayCols(cols)) saCore(
 		.clk(clk), .rst(rst), .start(startPulse),
 		.requestEnable(saRequest), .requestIndex(saIndex), .inValid(saInValid), .inData(saInData),
@@ -143,7 +143,7 @@ module tb_fcCoreSA#(
 			$display("run %0d out[0..2]=%0d,%0d,%0d | cycles ref=%0d sa=%0d",
 				run,saOut[0],saOut[1],saOut[2],refCycles,saCycles);
 		end
-		if(errors==0) $display("PASS: fcCoreSA matches fcCore bit-exactly (%0d runs)",RUNS);
+		if(errors==0) $display("PASS: fcLayer matches fcCore bit-exactly (%0d runs)",RUNS);
 		else          $display("FAIL: %0d mismatches",errors);
 		$finish;
 	end

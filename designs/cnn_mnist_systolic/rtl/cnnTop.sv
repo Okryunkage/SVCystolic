@@ -6,8 +6,8 @@
 //Command 03: one deterministic reply. Command 04: 50 masked replies (50 bytes each).
 //MC reply: 5A A6 status iteration prediction mask1 mask2LE scores[10]LE checksumLE.
 //MC masks come from dropChannelMask inside mnistBRAMTOP (RO RNG + LUT/MUX SNG).
-//Systolic-array version of topTOP: identical except that it uses mnistBRAMTOPSA.
-module topTOPSA#(
+//Board top (systolic version of topTOP in designs/cnn_mnist): identical except that it uses cnnAccel.
+module cnnTop#(
 	parameter int clockHz =100_000_000,baud =8_000_000,
 	parameter int timeoutClocks =clockHz/2,
 	parameter bit modelSel =1'b0,//MC mask SNG: 0 = LUT, 1 = MUX
@@ -52,7 +52,7 @@ module topTOPSA#(
 		.clk(clk),.rst(rst),.rx(uartRX),.tx(uartTX),
 		.rxData(rxData),.rxValid(rxValid),.rxError(rxError),
 		.txStart(txStart),.txData(txData),.txBusy(txBusy),.txDone(txDone));
-	mnistBRAMTOPSA#(.parameterDir(parameterDir)) nn(
+	cnnAccel#(.parameterDir(parameterDir)) nn(
 		.clk(clk),.rst(rst),.start(state==START_INFER),.mcMode(mcRequest),.modelSel(modelSel),
 		.imgWriteEnable(imgWriteEnable),.imgWriteAddress(pixelIndex),.imgWriteData(rxData),
 		.imgReady(imgReady),.imgLoaded(imgLoaded),.imgLoadError(imgLoadError),

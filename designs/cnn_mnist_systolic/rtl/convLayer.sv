@@ -1,13 +1,13 @@
 `timescale 1ns/1ps
 
-//Conv core on a weight-stationary systolic array (same arithmetic as convCore, bit-exact).
+//Conv layer on a weight-stationary systolic array (same arithmetic as convCore, bit-exact).
 //The systolic array is NOT inside this module: it is shared with the other layers and connected
 //through the array* ports. Inputs are sent to the array as arrayDataWidth-bit signed values.
 //
 //Array:  rows =kernelH*kernelW (one kernel position per row), cols =tile (one output channel per column).
 //Pass:   one (output tile, input channel) pair.
 //          1. load the tile's weights for this input channel into the array (one row per clock)
-//          2. windowGenerator streams the channel and feeds one 3x3 window (=one conv pixel) per clock
+//          2. convWindow streams the channel and feeds one 3x3 window (=one conv pixel) per clock
 //          3. each pixel leaves the array as tile column sums and is accumulated into the psum buffer
 //Tile:   inChannels passes. Pass 0 starts from the bias, the last pass sends
 //        requant -> channel mask -> maxPool -> feature memory, exactly like convCore.
@@ -16,7 +16,7 @@
 //  - Reads the feature memory directly in raster order (no convInputReader in front of it).
 //  - Same paramMEM layout and 2-clock latency, but waddr walks one input channel's kernel terms per pass.
 //  - Only stride 1 with "same" padding ((kernel-1)/2) is supported.
-module convCoreSA#(
+module convLayer#(
 	parameter int tile=8, inChannels=1, outChannels=32,
 	parameter int inHeight=28, inWidth=28,
 	parameter int kernelH=3, kernelW=3,
@@ -180,7 +180,7 @@ module convCoreSA#(
 	endfunction
 
 	//##################################################
-	windowGenerator#(
+	convWindow#(
 		.inChannels(inChannels), .inHeight(inHeight), .inWidth(inWidth),
 		.inputLanes(inputLanes), .dataWidth(dataWidth),
 		.kernelH(kernelH), .kernelW(kernelW))
@@ -405,31 +405,31 @@ module convCoreSA#(
 	`ifndef SYNTHESIS
 	always@(posedge clk)begin
 		if(!rst && weightLoad && windowBusy)
-			$fatal(1,"convCoreSA loaded weights while a pass was still streaming");
+			$fatal(1,"convLayer loaded weights while a pass was still streaming");
 		if(!rst && arrayValid && state==WEIGHT_LOAD)
-			$fatal(1,"convCoreSA array produced a pixel during weight loading");
+			$fatal(1,"convLayer array produced a pixel during weight loading");
 		if(!rst && state==STREAM && passFinished && !windowBusy && !windowStart && pixelCount!='0)
-			$fatal(1,"convCoreSA pass ended with %0d of %0d pixels", pixelCount, pixels);
+			$fatal(1,"convLayer pass ended with %0d of %0d pixels", pixelCount, pixels);
 		if(!rst && start && state!=IDLE)
-			$warning("convCoreSA start ignored: core is busy");
+			$warning("convLayer start ignored: core is busy");
 		if(!rst && psumWriteEnable)
 			for(int lane=0; lane<tile; lane++)
 				if(newSum[lane]!==extendBuffer(newSum[lane][(psumBufW-1):0]))
-					$fatal(1,"convCoreSA psum lane %0d does not fit in %0d bits", lane, psumBufW);
+					$fatal(1,"convLayer psum lane %0d does not fit in %0d bits", lane, psumBufW);
 	end
 	initial begin
 		if(arrayDataWidth<dataWidth+1)
-			$fatal(1,"convCoreSA arrayDataWidth must hold the data as a signed value");
+			$fatal(1,"convLayer arrayDataWidth must hold the data as a signed value");
 		if(tile<1 || outChannels<1 || outChannels%tile!=0)
-			$fatal(1,"convCoreSA requires complete output tiles");
+			$fatal(1,"convLayer requires complete output tiles");
 		if(strideH!=1 || strideW!=1 || padH!=(kernelH-1)/2 || padW!=(kernelW-1)/2 || kernelH%2==0 || kernelW%2==0)
-			$fatal(1,"convCoreSA supports only stride 1 with same padding and odd kernels");
+			$fatal(1,"convLayer supports only stride 1 with same padding and odd kernels");
 		if(inChannels<1 || inHeight<kernelH || inWidth<kernelW || inputLanes<1 ||
 			poolKernelSize<1 || poolStride<1 || convHeight<poolKernelSize || convWidth<poolKernelSize)
-			$fatal(1,"Invalid convCoreSA dimensions");
+			$fatal(1,"Invalid convLayer dimensions");
 		if(accWidth<psumWidth+$clog2(inChannels)+1 || accWidth<dataWidth+wWidth+$clog2(totalKSize)+1 ||
 			bWidth+biasShift>accWidth)
-			$fatal(1,"Invalid convCoreSA arithmetic widths");
+			$fatal(1,"Invalid convLayer arithmetic widths");
 	end
 	`endif
 endmodule

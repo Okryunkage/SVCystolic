@@ -15,7 +15,7 @@
 //Memory layout matches convInputReader: address =((channel/inputLanes)*inHeight +row)*inWidth +column,
 //lane =channel%inputLanes. Within one channel group the in-range positions are consecutive
 //addresses, so the read address is simply incremented.
-module windowGenerator#(
+module convWindow#(
 	parameter int inChannels=8, inHeight=14, inWidth=14, inputLanes=8, dataWidth=8,         inL1=inputLanes-1, dW1=dataWidth-1,
 	parameter int kernelH=3, kernelW=3,
 	parameter int padH        =(kernelH-1)/2,
@@ -193,15 +193,15 @@ module windowGenerator#(
 	`ifndef SYNTHESIS
 	always@(posedge clk)begin
 		if(!rst && rangePIP[1] && readValid!==1'b1)
-			$fatal(1,"windowGenerator requires a two-clock memory response");
+			$fatal(1,"convWindow requires a two-clock memory response");
 		if(!rst && start && !busy && int'(channel)>=inChannels)
-			$fatal(1,"windowGenerator channel out of range");
+			$fatal(1,"convWindow channel out of range");
 	end
 	initial begin
 		if(kernelH<1 || kernelW<1 || kernelH%2==0 || kernelW%2==0)
-			$fatal(1,"windowGenerator requires odd kernel sizes (same padding)");
+			$fatal(1,"convWindow requires odd kernel sizes (same padding)");
 		if(inputLanes<1 || dataWidth<1 || inChannels<1 || inHeight<kernelH || inWidth<kernelW)
-			$fatal(1,"Invalid windowGenerator parameters");
+			$fatal(1,"Invalid convWindow parameters");
 	end
 	`endif
 endmodule

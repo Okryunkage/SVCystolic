@@ -1,13 +1,13 @@
 `timescale 1ns/1ps
 
-//Systolic-array version of mnistBRAMTOP (CNN_RTL).
+//CNN accelerator (systolic version of mnistBRAMTOP in designs/cnn_mnist).
 //conv1, conv2 and FC all run on ONE shared 9x8 systolic array (sharedArray below):
-//  conv1: convInputReader+convCore -> convCoreSA
-//  conv2: convInputReader+convCore -> convCoreSA
-//  FC   : fcCore                   -> fcCoreSA (fcInputReader is unchanged)
-//The layers run one after another, so the array is connected to whichever core is busy.
+//  conv1: convInputReader+convCore -> convLayer
+//  conv2: convInputReader+convCore -> convLayer
+//  FC   : fcCore                   -> fcLayer (fcInputReader is unchanged)
+//The layers run one after another, so the array is connected to whichever layer is busy.
 //Everything else is identical to the original.
-module mnistBRAMTOPSA#(
+module cnnAccel#(
 	parameter int tile =8,
 	parameter int fcTile =5,
 	parameter int dropProb1 =2,//Conv1 channel drop probability = dropProb1/16
@@ -161,7 +161,7 @@ module mnistBRAMTOPSA#(
 		.wInitFile({parameterDir,"/conv1_w.mem"}),.bInitFile({parameterDir,"/conv1_b.mem"})) conv1Memory(
 		.clk(clk),.waddr(waddr1),.baddr(baddr1),.wdata(wdata1),.bdata(bdata1));
 	//9x8 systolic array; reads the image memory directly in raster order (no convInputReader).
-	convCoreSA#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
+	convLayer#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
 		.kernelH(3),.kernelW(3),.inputLanes(1),
 		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
 		.biasShift(5),.requantShift(7),.inSigned(1'b1),
@@ -190,7 +190,7 @@ module mnistBRAMTOPSA#(
 		.wInitFile({parameterDir,"/conv2_w.mem"}),.bInitFile({parameterDir,"/conv2_b.mem"})) conv2Memory(
 		.clk(clk),.waddr(waddr2),.baddr(baddr2),.wdata(wdata2),.bdata(bdata2));
 	//Same 9x8 array; one pass per input channel (8 passes per output tile).
-	convCoreSA#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
+	convLayer#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
 		.kernelH(3),.kernelW(3),.inputLanes(tile),
 		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
 		.biasShift(5),.requantShift(8),.inSigned(1'b0),
@@ -225,7 +225,7 @@ module mnistBRAMTOPSA#(
 		.wInitFile({parameterDir,"/classifier_w.mem"}),.bInitFile({parameterDir,"/classifier_b.mem"})) fcMemory(
 		.clk(clk),.waddr(fcWaddr),.baddr(fcBaddr),.wdata(fcWdata),.bdata(fcBdata));
 	//FC on the shared array: 9 inputs per array pixel, fcTile(5) of the 8 columns used.
-	fcCoreSA#(.tile(fcTile),.inNum(784),
+	fcLayer#(.tile(fcTile),.inNum(784),
 		.dataWidth(8),.bWidth(8),.accWidth(32),.biasShift(4),
 		.rows(saRows),.arrayCols(saCols),.arrayDataWidth(saDataWidth)) classifier(
 		.clk(clk),.rst(rst),.start(state==START_FC),

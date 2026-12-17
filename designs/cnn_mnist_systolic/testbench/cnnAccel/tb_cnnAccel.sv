@@ -20,9 +20,9 @@ module rngSource(
 	end
 endmodule
 
-//End-to-end check: original mnistBRAMTOP (convCore) vs mnistBRAMTOPSA (convCoreSA).
+//End-to-end check: original mnistBRAMTOP (convCore) vs cnnAccel (convLayer).
 //Same random image and parameter files; scores, prediction and masks must match exactly.
-module tb_mnistSA#(
+module tb_cnnAccel#(
 	parameter     PARAM_DIR ="data",
 	parameter int IMAGES    =3,
 	parameter int SEED      =1);
@@ -53,7 +53,7 @@ module tb_mnistSA#(
 		.busy(refBusy), .done(refDone), .resultValid(refResult), .prediction(refPrediction), .scores(refScores),
 		.usedMask1(refMask1), .usedMask2(refMask2));
 
-	mnistBRAMTOPSA#(.parameterDir(PARAM_DIR)) saTop(
+	cnnAccel#(.parameterDir(PARAM_DIR)) saTop(
 		.clk(clk), .rst(rst), .start(start), .mcMode(mcMode), .modelSel(1'b0),
 		.imgWriteEnable(imgWriteEnable), .imgWriteAddress(imgWriteAddress), .imgWriteData(imgWriteData),
 		.imgReady(saReady), .imgLoaded(saLoaded), .imgLoadError(saLoadError),
@@ -117,7 +117,7 @@ module tb_mnistSA#(
 			infer(1'b0, image);//Deterministic
 			infer(1'b1, image);//MC: both instances start together, so the RNG gives the same masks
 		end
-		if(errors==0) $display("PASS: mnistBRAMTOPSA matches mnistBRAMTOP (%0d images, deterministic + MC)",IMAGES);
+		if(errors==0) $display("PASS: cnnAccel matches mnistBRAMTOP (%0d images, deterministic + MC)",IMAGES);
 		else          $display("FAIL: %0d mismatches",errors);
 		$finish;
 	end

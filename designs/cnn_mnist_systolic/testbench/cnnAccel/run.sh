@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#End-to-end check: original mnistBRAMTOP (designs/cnn_mnist) vs mnistBRAMTOPSA (this folder), random parameters.
+#End-to-end check: original mnistBRAMTOP (designs/cnn_mnist) vs cnnAccel (this folder), random parameters.
 #Sub-modules come from this folder; they are copies of the originals.
 set -euo pipefail
 
@@ -7,8 +7,9 @@ rootDir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 originalDir="$(cd "$rootDir/../cnn_mnist" && pwd)"
 currentDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 rtlDir="$rootDir/rtl"
+refDir="$rootDir/testbench/reference"
 simDir="$rootDir/sim"
-buildDir="$rootDir/.build/verilator_mnistSA"
+buildDir="$rootDir/.build/verilator_cnnAccel"
 seed="${SEED:-1}"
 
 mkdir -p "$buildDir"
@@ -19,29 +20,29 @@ verilator \
 	--timing \
 	-j "${BUILD_JOBS:-4}" \
 	-Wno-fatal -Wno-lint -Wno-style \
-	--top-module tb_mnistSA \
+	--top-module tb_cnnAccel \
 	--Mdir "$buildDir" \
-	-o sim_mnistSA \
+	-o sim_cnnAccel \
 	-GPARAM_DIR="\"$buildDir/data\"" -GSEED="$seed" \
 	"$rtlDir/functions.sv" \
 	"$rtlDir/maxPool.sv" \
-	"$rtlDir/convInputReader.sv" \
-	"$rtlDir/convCore.sv" \
+	"$refDir/convInputReader.sv" \
+	"$refDir/convCore.sv" \
 	"$rtlDir/systolicArray.sv" \
-	"$rtlDir/windowGenerator.sv" \
-	"$rtlDir/convCoreSA.sv" \
+	"$rtlDir/convWindow.sv" \
+	"$rtlDir/convLayer.sv" \
 	"$rtlDir/paramMEM.sv" \
 	"$rtlDir/fcInputReader.sv" \
-	"$rtlDir/fcCore.sv" \
-	"$rtlDir/fcCoreSA.sv" \
+	"$refDir/fcCore.sv" \
+	"$rtlDir/fcLayer.sv" \
 	"$rtlDir/rng/sng_lut.v" \
 	"$rtlDir/rng/sng_mux.v" \
 	"$rtlDir/dropChannelMask.sv" \
 	"$rtlDir/mnistImageMEM.sv" \
 	"$originalDir/rtl/mnistBRAMTOP.sv" \
-	"$rtlDir/mnistBRAMTOPSA.sv" \
+	"$rtlDir/cnnAccel.sv" \
 	"$simDir/LUT6_sim.v" \
 	"$simDir/xpm_memory_spram_sim.sv" \
-	"$currentDir/tb_mnistSA.sv" > "$buildDir/build.log" 2>&1 || { tail -30 "$buildDir/build.log"; exit 1; }
+	"$currentDir/tb_cnnAccel.sv" > "$buildDir/build.log" 2>&1 || { tail -30 "$buildDir/build.log"; exit 1; }
 
-(cd "$currentDir" && "$buildDir/sim_mnistSA")
+(cd "$currentDir" && "$buildDir/sim_cnnAccel")

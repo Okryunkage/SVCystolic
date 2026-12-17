@@ -11,7 +11,7 @@
 //  -> column c leaves the bottom at T+rows+c, then waits cols-1-c clocks (output deskew)
 //  -> outData[0:cols-1] for that pixel appears together in clock T+rows+cols-1, with outValid.
 //A new pixel can enter every clock. Weights must not change while a pixel is inside the array.
-module systolicPE#(
+module pe#(
 	parameter int dataWidth=8, wWidth=8, psumWidth=21,
 	parameter bit inSigned=1'b0)(
 	//##################################################
@@ -122,10 +122,10 @@ module systolicArray#(
 	for(genvar r=0; r<rows; r=r+1)begin:ROW
 		assign horizontal[r][0] =rowInput[r];
 		for(genvar c=0; c<cols; c=c+1)begin:COLUMN
-			systolicPE#(
+			pe#(
 				.dataWidth(dataWidth), .wWidth(wWidth), .psumWidth(psumWidth),
 				.inSigned(inSigned))
-				pe(
+				peCell(
 				.clk(clk), .rst(rst),
 				.weightLoad(weightLoad && (weightRow==rowIdxW'(r))), .weightIn(weightData[c]),
 				.inLeft(horizontal[r][c]), .psumUp(vertical[r][c]),

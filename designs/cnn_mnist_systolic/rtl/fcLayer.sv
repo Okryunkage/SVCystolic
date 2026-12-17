@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-//FC core on the shared weight-stationary systolic array (same result as fcCore, bit-exact).
+//FC layer on the shared weight-stationary systolic array (same result as fcCore, bit-exact).
 //
 //Mapping: array row r  = input index chunk*rows+r (rows consecutive inputs per chunk)
 //         array column = output neuron tileIndex*tile+column (columns tile..arrayCols-1 stay zero)
@@ -14,7 +14,7 @@
 //So weights are replaced while the array keeps running: one chunk every rows clocks,
 //tile MACs per clock, the same rate as fcCore (both are limited by one weight word per clock).
 //Column sums are added to the bias in accumulator[]; outData is written once per tile.
-module fcCoreSA#(
+module fcLayer#(
 	parameter int tile=5, inNum=784, outNum=10,
 	parameter int dataWidth=8, wWidth=8, bWidth=8, accWidth=32,
 	parameter int biasShift=0,
@@ -243,15 +243,15 @@ module fcCoreSA#(
 	`ifndef SYNTHESIS
 	always@(posedge clk)begin
 		if(!rst && termPIP[1] && weightValid[1] && inValid!==1'b1)
-			$fatal(1,"fcCoreSA requires a two-clock input response");
+			$fatal(1,"fcLayer requires a two-clock input response");
 		if(!rst && arrayOutValid && state!=WEIGHT_RUN)
-			$fatal(1,"fcCoreSA received an array output outside WEIGHT_RUN");
+			$fatal(1,"fcLayer received an array output outside WEIGHT_RUN");
 	end
 	initial begin
 		if(tile<1 || tile>arrayCols || rows<2 || inNum<1 || outNum<1)
-			$fatal(1,"Invalid fcCoreSA parameters");
+			$fatal(1,"Invalid fcLayer parameters");
 		if(arrayDataWidth<dataWidth+1 || accWidth<psumWidth+$clog2(chunks)+1 || bWidth+biasShift>accWidth)
-			$fatal(1,"Invalid fcCoreSA arithmetic widths");
+			$fatal(1,"Invalid fcLayer arithmetic widths");
 	end
 	`endif
 endmodule
