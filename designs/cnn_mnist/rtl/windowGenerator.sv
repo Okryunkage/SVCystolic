@@ -30,6 +30,7 @@ module windowGenerator#(
 
 	output      logic          busy,//High from start until the last window has been emitted
 	output      logic          done,//One-clock pulse, one clock after the last window
+	//Latency: a stream position read at stage 0 leaves outWindow 4 clocks later (2 memory + window + output register).
 
 	output wire logic          readEnable,
 	output      logic[addrW1:0] readAddress,
@@ -37,7 +38,7 @@ module windowGenerator#(
 	input       logic[dW1:0]   readData[0:inL1],
 
 	output wire logic          outValid,
-	output      logic[dW1:0]   outWindow[0:(taps-1)]);//Tap kernelRow*kernelW+kernelCol, zero where it falls in padding
+	output      logic[dW1:0]   outWindow[0:(taps-1)]);//Registered tap kernelRow*kernelW+kernelCol, zero where it falls in padding
 	//##################################################
 	localparam int streamH    =inHeight+padH;//Stream rows, including the bottom padding rows
 	localparam int streamW    =inWidth +padW;//Stream columns, including the right padding columns
@@ -76,14 +77,24 @@ module windowGenerator#(
 	logic        [dW1:0] window[0:(kernelH-1)][0:(kernelW-1)];//[i][j]: kernel row i, kernel column j
 
 	//########################################
-	//##       Stage 3: window output       ##
+	//##   Stage 3: window + its position   ##
 	//########################################
 	logic                windowValid;
 	logic                windowLast;
-	int                  centerRow, centerCol;//Conv pixel the window is centred on
-	int                  tapRow, tapCol;
+	logic signed [rowW:0] centerRow;//Conv pixel the window is centred on (one extra bit for -padH)
+	logic signed [colW:0] centerCol;
+	logic        [(kernelH-1):0] tapRowInside;//Kernel row i lands inside the image
+	logic        [(kernelW-1):0] tapColInside;//Kernel column j lands inside the image
 
-	assign outValid =windowValid && !rst;
+	//########################################
+	//##  Stage 4: masked, registered output ##
+	//########################################
+	//The padding mask is applied here, behind a register, so the comparators do not sit in
+	//front of the row-0 multipliers of the systolic array (row 0 has no skew register).
+	logic                outValidReg;
+	logic                outLast;
+
+	assign outValid =outValidReg && !rst;
 
 	//##################################################
 	always_comb begin
@@ -93,12 +104,16 @@ module windowGenerator#(
 	end
 
 	always_comb begin
+		for(int i=0; i<kernelH; i++) tapRowInside[i] =(int'(centerRow)-padH+i>=0) && (int'(centerRow)-padH+i<inHeight);
+		for(int j=0; j<kernelW; j++) tapColInside[j] =(int'(centerCol)-padW+j>=0) && (int'(centerCol)-padW+j<inWidth);
+	end
+
+	//Output register: no reset, validity is carried by outValidReg.
+	always_ff@(posedge clk)begin
 		for(int i=0; i<kernelH; i++)begin
 			for(int j=0; j<kernelW; j++)begin
-				tapRow =centerRow-padH+i;
-				tapCol =centerCol-padW+j;
-				if(tapRow<0 || tapRow>=inHeight || tapCol<0 || tapCol>=inWidth) outWindow[i*kernelW+j] ='0;
-				else                                                         outWindow[i*kernelW+j] =window[i][j];
+				if(tapRowInside[i] && tapColInside[j]) outWindow[i*kernelW+j] <=window[i][j];
+				else                                   outWindow[i*kernelW+j] <='0;
 			end
 		end
 	end
@@ -123,7 +138,7 @@ module windowGenerator#(
 			{streamRow,streamCol,laneLatched,readAddress} <='0;
 			{validPIP,rangePIP,lastPIP} <='0;
 			{rowPIP[0],rowPIP[1],colPIP[0],colPIP[1]} <='0;
-			{windowValid,windowLast} <='0;
+			{windowValid,windowLast,outValidReg,outLast} <='0;
 			{centerRow,centerCol} <='0;
 		end
 		else begin
@@ -160,10 +175,14 @@ module windowGenerator#(
 			windowValid <=validPIP[1] && (int'(rowPIP[1])>=padH) && (int'(colPIP[1])>=padW);
 			windowLast  <=lastPIP[1];
 			if(validPIP[1])begin
-				centerRow <=int'(rowPIP[1])-padH;
-				centerCol <=int'(colPIP[1])-padW;
+				centerRow <=$signed({1'b0,rowPIP[1]})-(rowW+1)'(padH);
+				centerCol <=$signed({1'b0,colPIP[1]})-(colW+1)'(padW);
 			end
-			if(windowLast)begin
+
+			//Stage 4
+			outValidReg <=windowValid;
+			outLast     <=windowLast;
+			if(outLast)begin
 				busy <=1'b0;
 				done <=1'b1;
 			end

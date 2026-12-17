@@ -73,7 +73,11 @@ module convCoreSA#(
 	localparam int poolRowW   =(outHeight>1) ?$clog2(outHeight) :1;
 	localparam int poolColW   =(outWidth>1)  ?$clog2(outWidth)  :1;
 	localparam int psumWidth  =dataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1;//Column sum of one pass
-	localparam int psumWordW  =tile*accWidth;//One psum-buffer word: all tile lanes of one pixel
+	//Psum buffer lane width: enough for the shifted bias plus inChannels column sums (not the full accWidth).
+	localparam int sumBits    =psumWidth-1+((inChannels>1)?$clog2(inChannels):0);
+	localparam int biasBits   =bWidth+biasShift-1;
+	localparam int psumBufW   =((((sumBits>biasBits)?sumBits:biasBits)+2)<accWidth)?(((sumBits>biasBits)?sumBits:biasBits)+2):accWidth;
+	localparam int psumWordW  =tile*psumBufW;//One psum-buffer word: all tile lanes of one pixel
 
 	typedef enum logic[3:0]
 		{IDLE,BIAS_REQ,BIAS_WAIT0,BIAS_WAIT1,BIAS_LOAD,WEIGHT_LOAD,STREAM_START,STREAM,WAIT_POOL} state_t;
@@ -153,6 +157,10 @@ module convCoreSA#(
 		extendPsum ={{(accWidth-psumWidth){value[psumWidth-1]}}, value};
 	endfunction
 
+	function automatic logic signed[(accWidth-1):0] extendBuffer(input logic signed[(psumBufW-1):0] value);
+		extendBuffer =accWidth'(value);//Sign-extends: value is signed
+	endfunction
+
 	//##################################################
 	windowGenerator#(
 		.inChannels(inChannels), .inHeight(inHeight), .inWidth(inWidth),
@@ -213,10 +221,10 @@ module convCoreSA#(
 	always_comb begin
 		waddr =wpassAddr+wAddrW'(issueRow);
 		for(int lane=0; lane<tile; lane++)begin
-			previousSum[lane] =$signed(psumReadWord[lane*accWidth+:accWidth]);
+			previousSum[lane] =extendBuffer($signed(psumReadWord[lane*psumBufW+:psumBufW]));
 			if(firstPass) newSum[lane] =biasValue[lane]  +extendPsum(accData[1][lane]);
 			else          newSum[lane] =previousSum[lane]+extendPsum(accData[1][lane]);
-			psumWriteWord[lane*accWidth+:accWidth] =newSum[lane];
+			psumWriteWord[lane*psumBufW+:psumBufW] =newSum[lane][(psumBufW-1):0];
 		end
 	end
 
@@ -244,7 +252,8 @@ module convCoreSA#(
 			accValid[0] <=arrayValid;
 			accPixel[0] <=pixelCount;
 			for(int lane=0; lane<tile; lane++) accData[0][lane] <=arrayData[lane];
-			if(arrayValid)begin
+			if(state==WEIGHT_LOAD) pixelCount <='0;//Resynchronise at every pass (the array is empty here)
+			else if(arrayValid)begin
 				if(int'(pixelCount)==pixels-1) pixelCount <='0;
 				else                           pixelCount <=pixelCount+1'b1;
 			end
@@ -375,6 +384,16 @@ module convCoreSA#(
 	always@(posedge clk)begin
 		if(!rst && weightLoad && windowBusy)
 			$fatal(1,"convCoreSA loaded weights while a pass was still streaming");
+		if(!rst && arrayValid && state==WEIGHT_LOAD)
+			$fatal(1,"convCoreSA array produced a pixel during weight loading");
+		if(!rst && state==STREAM && passFinished && !windowBusy && !windowStart && pixelCount!='0)
+			$fatal(1,"convCoreSA pass ended with %0d of %0d pixels", pixelCount, pixels);
+		if(!rst && start && state!=IDLE)
+			$warning("convCoreSA start ignored: core is busy");
+		if(!rst && psumWriteEnable)
+			for(int lane=0; lane<tile; lane++)
+				if(newSum[lane]!==extendBuffer(newSum[lane][(psumBufW-1):0]))
+					$fatal(1,"convCoreSA psum lane %0d does not fit in %0d bits", lane, psumBufW);
 	end
 	initial begin
 		if(tile<1 || outChannels<1 || outChannels%tile!=0)

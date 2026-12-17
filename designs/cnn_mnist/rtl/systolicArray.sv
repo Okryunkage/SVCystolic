@@ -42,15 +42,15 @@ module systolicPE#(
 	end
 
 	always_ff@(posedge clk)begin
-		if(rst)begin
-			weight <='0;
-			{inRight,psumDown} <='0;
-		end
-		else begin
-			if(weightLoad) weight <=weightIn;
-			inRight  <=inLeft;
-			psumDown <=psumUp+psumWidth'(product);
-		end
+		if(rst)             weight <='0;
+		else if(weightLoad) weight <=weightIn;
+	end
+
+	//Data registers carry no reset: a pixel's partial sum is rebuilt from row 0, so stale
+	//contents never reach a valid output (validity is tracked in systolicArray).
+	always_ff@(posedge clk)begin
+		inRight  <=inLeft;
+		psumDown <=psumUp+psumWidth'(product);
 	end
 endmodule
 
@@ -59,8 +59,8 @@ module systolicArray#(
 	parameter int dataWidth=8, wWidth=8,
 	parameter bit inSigned=1'b0,
 	parameter int psumWidth =dataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1,
-	parameter int rowIdxW   =(rows>1)?$clog2(rows):1,
-	parameter int latency   =rows+cols-1)(
+	localparam int rowIdxW  =(rows>1)?$clog2(rows):1,
+	localparam int latency  =rows+cols-1)(
 	//##################################################
 	input       logic                                   clk, rst,
 
@@ -104,12 +104,9 @@ module systolicArray#(
 		end
 		else begin:delayed
 			logic[(dataWidth-1):0] skew[0:(r-1)];
-			always_ff@(posedge clk)begin
-				if(rst) for(int s=0; s<r; s++) skew[s] <='0;
-				else begin
-					skew[0] <=inData[r];
-					for(int s=1; s<r; s++) skew[s] <=skew[s-1];
-				end
+			always_ff@(posedge clk)begin//No reset: validity travels in validPIP
+				skew[0] <=inData[r];
+				for(int s=1; s<r; s++) skew[s] <=skew[s-1];
 			end
 			assign rowInput[r] =skew[r-1];
 		end
@@ -147,12 +144,9 @@ module systolicArray#(
 		else begin:delayed
 			localparam int depth =cols-1-c;
 			logic signed[(psumWidth-1):0] deskew[0:(depth-1)];
-			always_ff@(posedge clk)begin
-				if(rst) for(int s=0; s<depth; s++) deskew[s] <='0;
-				else begin
-					deskew[0] <=vertical[rows][c];
-					for(int s=1; s<depth; s++) deskew[s] <=deskew[s-1];
-				end
+			always_ff@(posedge clk)begin//No reset: validity travels in validPIP
+				deskew[0] <=vertical[rows][c];
+				for(int s=1; s<depth; s++) deskew[s] <=deskew[s-1];
 			end
 			assign outData[c] =deskew[depth-1];
 		end
