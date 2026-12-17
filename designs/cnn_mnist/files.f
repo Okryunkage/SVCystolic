@@ -4,7 +4,6 @@
 +incdir+common/include
 designs/cnn_mnist/rtl/UART.sv
 designs/cnn_mnist/rtl/convCore.sv
-designs/cnn_mnist/rtl/convCoreSA.sv
 designs/cnn_mnist/rtl/convInputReader.sv
 designs/cnn_mnist/rtl/dropChannelMask.sv
 designs/cnn_mnist/rtl/fcCore.sv
@@ -15,10 +14,8 @@ designs/cnn_mnist/rtl/mcAggregator.sv
 designs/cnn_mnist/rtl/mnistBRAMTOP.sv
 designs/cnn_mnist/rtl/mnistImageMEM.sv
 designs/cnn_mnist/rtl/paramMEM.sv
-designs/cnn_mnist/rtl/systolicArray.sv
 designs/cnn_mnist/rtl/topTOP.sv
-designs/cnn_mnist/rtl/windowGenerator.sv
-// RNG blocks (previously copied into rtl/rng)
+// RNG blocks
 ip/rng/rtl/RO.v
 ip/rng/rtl/controller.v
 ip/rng/rtl/sng.v

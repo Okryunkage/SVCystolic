@@ -20,7 +20,7 @@ module rngSource(
 	end
 endmodule
 
-//End-to-end check: mnistBRAMTOP with convCore (systolicConv=0) vs convCoreSA (systolicConv=1).
+//End-to-end check: original mnistBRAMTOP (convCore) vs mnistBRAMTOPSA (convCoreSA).
 //Same random image and parameter files; scores, prediction and masks must match exactly.
 module tb_mnistSA#(
 	parameter     PARAM_DIR ="data",
@@ -46,14 +46,14 @@ module tb_mnistSA#(
 	wire  [7:0]  saMask1;
 	wire  [15:0] saMask2;
 
-	mnistBRAMTOP#(.systolicConv(1'b0), .parameterDir(PARAM_DIR)) refTop(
+	mnistBRAMTOP#(.parameterDir(PARAM_DIR)) refTop(
 		.clk(clk), .rst(rst), .start(start), .mcMode(mcMode), .modelSel(1'b0),
 		.imgWriteEnable(imgWriteEnable), .imgWriteAddress(imgWriteAddress), .imgWriteData(imgWriteData),
 		.imgReady(refReady), .imgLoaded(refLoaded), .imgLoadError(refLoadError),
 		.busy(refBusy), .done(refDone), .resultValid(refResult), .prediction(refPrediction), .scores(refScores),
 		.usedMask1(refMask1), .usedMask2(refMask2));
 
-	mnistBRAMTOP#(.systolicConv(1'b1), .parameterDir(PARAM_DIR)) saTop(
+	mnistBRAMTOPSA#(.parameterDir(PARAM_DIR)) saTop(
 		.clk(clk), .rst(rst), .start(start), .mcMode(mcMode), .modelSel(1'b0),
 		.imgWriteEnable(imgWriteEnable), .imgWriteAddress(imgWriteAddress), .imgWriteData(imgWriteData),
 		.imgReady(saReady), .imgLoaded(saLoaded), .imgLoadError(saLoadError),
@@ -117,7 +117,7 @@ module tb_mnistSA#(
 			infer(1'b0, image);//Deterministic
 			infer(1'b1, image);//MC: both instances start together, so the RNG gives the same masks
 		end
-		if(errors==0) $display("PASS: systolicConv=1 matches systolicConv=0 (%0d images, deterministic + MC)",IMAGES);
+		if(errors==0) $display("PASS: mnistBRAMTOPSA matches mnistBRAMTOP (%0d images, deterministic + MC)",IMAGES);
 		else          $display("FAIL: %0d mismatches",errors);
 		$finish;
 	end

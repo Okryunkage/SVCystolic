@@ -4,10 +4,9 @@
 set -euo pipefail
 
 rootDir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-repoDir="$(cd "$rootDir/../.." && pwd)"
 currentDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 rtlDir="$rootDir/rtl"
-simDir="$repoDir/common/sim"
+simDir="$rootDir/sim"
 buildRoot="$rootDir/.build"
 
 topModule="tb_convCoreSA"
