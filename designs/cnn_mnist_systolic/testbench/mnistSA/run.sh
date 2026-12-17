@@ -33,6 +33,7 @@ verilator \
 	"$rtlDir/paramMEM.sv" \
 	"$rtlDir/fcInputReader.sv" \
 	"$rtlDir/fcCore.sv" \
+	"$rtlDir/fcCoreSA.sv" \
 	"$rtlDir/rng/sng_lut.v" \
 	"$rtlDir/rng/sng_mux.v" \
 	"$rtlDir/dropChannelMask.sv" \

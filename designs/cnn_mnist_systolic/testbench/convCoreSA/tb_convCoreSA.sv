@@ -103,6 +103,21 @@ module tb_convCoreSA#(
 	wire                                         saBusy, saDone, saWrite;
 	wire         [(outAddrW-1):0]                saWriteAddress;
 	wire         [(actWidth-1):0]                saOutData[0:(TILE-1)];
+	//The systolic array is outside convCoreSA (shared in the real top); this test gives it its own.
+	localparam int arrayDataWidth =dataWidth+1;
+	localparam int psumWidth      =arrayDataWidth+1+wWidth+$clog2(kernelH*kernelW)+1;
+	wire                                         arrayWeightLoad, arrayInValid, arrayOutValid;
+	wire         [($clog2(kernelH*kernelW)-1):0] arrayWeightRow;
+	wire signed  [(TILE-1):0][(wWidth-1):0]      arrayWeightData;
+	wire signed  [(arrayDataWidth-1):0]          arrayInData[0:(kernelH*kernelW-1)];
+	wire signed  [(psumWidth-1):0]               arrayOutData[0:(TILE-1)];
+
+	systolicArray#(.rows(kernelH*kernelW), .cols(TILE), .dataWidth(arrayDataWidth), .wWidth(wWidth), .inSigned(1'b1))
+		array(
+		.clk(clk), .rst(rst),
+		.weightLoad(arrayWeightLoad), .weightRow(arrayWeightRow), .weightData(arrayWeightData),
+		.inValid(arrayInValid), .inData(arrayInData),
+		.outValid(arrayOutValid), .outData(arrayOutData));
 
 	convCoreSA#(
 		.tile(TILE), .inChannels(IN_CH), .outChannels(OUT_CH), .inHeight(H), .inWidth(W),
@@ -116,7 +131,10 @@ module tb_convCoreSA#(
 		.readValid(saReadPIP[1]), .readData(saReadPipe[1]),
 		.wdata(saWdata), .bdata(saBdata), .waddr(saWaddr), .baddr(saBaddr),
 		.busy(saBusy), .done(saDone),
-		.outWriteEnable(saWrite), .outWriteAddress(saWriteAddress), .outData(saOutData));
+		.outWriteEnable(saWrite), .outWriteAddress(saWriteAddress), .outData(saOutData),
+		.arrayWeightLoad(arrayWeightLoad), .arrayWeightRow(arrayWeightRow), .arrayWeightData(arrayWeightData),
+		.arrayInValid(arrayInValid), .arrayInData(arrayInData),
+		.arrayOutValid(arrayOutValid), .arrayOutData(arrayOutData));
 
 	//########################################
 	//##   Memory models (2-clock latency)  ##

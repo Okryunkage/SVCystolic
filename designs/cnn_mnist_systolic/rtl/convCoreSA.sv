@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 
 //Conv core on a weight-stationary systolic array (same arithmetic as convCore, bit-exact).
+//The systolic array is NOT inside this module: it is shared with the other layers and connected
+//through the array* ports. Inputs are sent to the array as arrayDataWidth-bit signed values.
 //
 //Array:  rows =kernelH*kernelW (one kernel position per row), cols =tile (one output channel per column).
 //Pass:   one (output tile, input channel) pair.
@@ -44,7 +46,11 @@ module convCoreSA#(
 	parameter int readAddrW   =(memoryDepth>1)?$clog2(memoryDepth):1,
 
 	parameter int outDepth    =numTile*outHeight*outWidth,
-	parameter int outAddrW    =(outDepth>1)?$clog2(outDepth):1)(
+	parameter int outAddrW    =(outDepth>1)?$clog2(outDepth):1,
+
+	parameter int arrayDataWidth =dataWidth+1,//Shared array input: signed, one bit wider than the data
+	parameter int psumWidth   =arrayDataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1,//Must match the shared array
+	parameter int rowIdxW     =(rows>1)?$clog2(rows):1)(
 	//##################################################
 	input       logic                                   clk, rst, start,
 	input       logic [(outChannels-1):0]               channelMask,
@@ -63,16 +69,23 @@ module convCoreSA#(
 	output      logic                                   busy, done,
 	output wire logic                                   outWriteEnable,
 	output wire logic [(outAddrW-1):0]                  outWriteAddress,
-	output wire logic [(actWidth-1):0]                  outData[0:(tile-1)]);
+	output wire logic [(actWidth-1):0]                  outData[0:(tile-1)],
+
+	//Shared systolic array (rows x tile columns)
+	output wire logic                                   arrayWeightLoad,
+	output wire logic [(rowIdxW-1):0]                   arrayWeightRow,
+	output wire logic signed [(tile-1):0][(wWidth-1):0] arrayWeightData,
+	output wire logic                                   arrayInValid,
+	output wire logic signed [(arrayDataWidth-1):0]     arrayInData[0:(rows-1)],
+	input       logic                                   arrayOutValid,//Only while this core owns the array
+	input       logic signed [(psumWidth-1):0]          arrayOutData[0:(tile-1)]);
 	//##################################################
 	localparam int tileIdxW   =(numTile>1)   ?$clog2(numTile)   :1;
 	localparam int channelW   =(inChannels>1)?$clog2(inChannels):1;
-	localparam int rowIdxW    =(rows>1)      ?$clog2(rows)      :1;
 	localparam int pixels     =convHeight*convWidth;//Conv output pixels per pass
 	localparam int pixelW     =(pixels>1)    ?$clog2(pixels)    :1;
 	localparam int poolRowW   =(outHeight>1) ?$clog2(outHeight) :1;
 	localparam int poolColW   =(outWidth>1)  ?$clog2(outWidth)  :1;
-	localparam int psumWidth  =dataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1;//Column sum of one pass
 	//Psum buffer lane width: enough for the shifted bias plus inChannels column sums (not the full accWidth).
 	localparam int sumBits    =psumWidth-1+((inChannels>1)?$clog2(inChannels):0);
 	localparam int biasBits   =bWidth+biasShift-1;
@@ -153,6 +166,11 @@ module convCoreSA#(
 		extendBias ={{(accWidth-bWidth){value[bWidth-1]}}, value};
 	endfunction
 
+	function automatic logic signed[(arrayDataWidth-1):0] extendInput(input logic[(dataWidth-1):0] value);
+		if(inSigned) extendInput =arrayDataWidth'($signed(value));
+		else         extendInput =arrayDataWidth'(value);
+	endfunction
+
 	function automatic logic signed[(accWidth-1):0] extendPsum(input logic signed[(psumWidth-1):0] value);
 		extendPsum ={{(accWidth-psumWidth){value[psumWidth-1]}}, value};
 	endfunction
@@ -172,14 +190,18 @@ module convCoreSA#(
 		.readEnable(readEnable), .readAddress(readAddress), .readValid(readValid), .readData(readData),
 		.outValid(windowValid), .outWindow(windowData));
 
-	systolicArray#(
-		.rows(rows), .cols(tile),
-		.dataWidth(dataWidth), .wWidth(wWidth), .inSigned(inSigned), .psumWidth(psumWidth))
-		array(
-		.clk(clk), .rst(rst),
-		.weightLoad(weightLoad), .weightRow(weightRowPIP[1]), .weightData(wdata),
-		.inValid(windowValid), .inData(windowData),
-		.outValid(arrayValid), .outData(arrayData));
+	//Shared array connection
+	assign arrayWeightLoad =weightLoad;
+	assign arrayWeightRow  =weightRowPIP[1];
+	assign arrayWeightData =wdata;
+	assign arrayInValid    =windowValid;
+	for(genvar r=0; r<rows; r=r+1)begin:ARRAY_INPUT
+		assign arrayInData[r] =extendInput(windowData[r]);//conv1 signed, conv2 unsigned
+	end
+	assign arrayValid =arrayOutValid;
+	for(genvar c=0; c<tile; c=c+1)begin:ARRAY_OUTPUT
+		assign arrayData[c] =arrayOutData[c];
+	end
 
 	requantUsign#(
 		.number(tile),
@@ -396,6 +418,8 @@ module convCoreSA#(
 					$fatal(1,"convCoreSA psum lane %0d does not fit in %0d bits", lane, psumBufW);
 	end
 	initial begin
+		if(arrayDataWidth<dataWidth+1)
+			$fatal(1,"convCoreSA arrayDataWidth must hold the data as a signed value");
 		if(tile<1 || outChannels<1 || outChannels%tile!=0)
 			$fatal(1,"convCoreSA requires complete output tiles");
 		if(strideH!=1 || strideW!=1 || padH!=(kernelH-1)/2 || padW!=(kernelW-1)/2 || kernelH%2==0 || kernelW%2==0)

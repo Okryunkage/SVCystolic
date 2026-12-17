@@ -1,7 +1,12 @@
 `timescale 1ns/1ps
 
-//Systolic-array version of mnistBRAMTOP (CNN_RTL). Only conv1/conv2 differ:
-//convInputReader+convCore are replaced by convCoreSA. Everything else is identical.
+//Systolic-array version of mnistBRAMTOP (CNN_RTL).
+//conv1, conv2 and FC all run on ONE shared 9x8 systolic array (sharedArray below):
+//  conv1: convInputReader+convCore -> convCoreSA
+//  conv2: convInputReader+convCore -> convCoreSA
+//  FC   : fcCore                   -> fcCoreSA (fcInputReader is unchanged)
+//The layers run one after another, so the array is connected to whichever core is busy.
+//Everything else is identical to the original.
 module mnistBRAMTOPSA#(
 	parameter int tile =8,
 	parameter int fcTile =5,
@@ -68,6 +73,24 @@ module mnistBRAMTOPSA#(
 	wire[3:0] maximumIndex;
 	wire maximumValid;
 	wire acceptedStart =(state==IDLE) && start && imgLoaded && !imgWriteEnable && !rst;
+
+	//Shared systolic array: 9 rows (3x3 kernel taps / 9 FC inputs) x 8 columns (output channels)
+	localparam int saRows      =9, saCols =8;
+	localparam int saDataWidth =9;//8-bit data extended to signed 9 bits (conv1 signed, conv2/FC unsigned)
+	localparam int saPsumWidth =saDataWidth+1+8+$clog2(saRows)+1;
+	localparam int saRowW      =$clog2(saRows);
+	logic                              saWeightLoad, saInValid;
+	logic[saRowW-1:0]                  saWeightRow;
+	logic signed[saCols-1:0][7:0]      saWeightData;
+	logic signed[saDataWidth-1:0]      saInData[0:saRows-1];
+	wire                               saOutValid;
+	wire signed[saPsumWidth-1:0]       saOutData[0:saCols-1];
+	//Per-layer requests to the shared array
+	wire                               saWeightLoad1, saWeightLoad2, saWeightLoadFC;
+	wire[saRowW-1:0]                   saWeightRow1, saWeightRow2, saWeightRowFC;
+	wire signed[saCols-1:0][7:0]       saWeightData1, saWeightData2, saWeightDataFC;
+	wire                               saInValid1, saInValid2, saInValidFC;
+	wire signed[saDataWidth-1:0]       saInData1[0:saRows-1], saInData2[0:saRows-1], saInDataFC[0:saRows-1];
 
 	//Conv1 internal signals
 	wire[c1WAddrW-1:0] waddr1;
@@ -147,7 +170,10 @@ module mnistBRAMTOPSA#(
 		.readEnable(imageReadEnable),.readAddress(imageReadAddress),
 		.readValid(imageReadValid),.readData(imageReadData),
 		.wdata(wdata1),.bdata(bdata1),.waddr(waddr1),.baddr(baddr1),
-		.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1));
+		.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1),
+		.arrayWeightLoad(saWeightLoad1),.arrayWeightRow(saWeightRow1),.arrayWeightData(saWeightData1),
+		.arrayInValid(saInValid1),.arrayInData(saInData1),
+		.arrayOutValid(saOutValid && busy1),.arrayOutData(saOutData));
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c1OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
@@ -173,7 +199,10 @@ module mnistBRAMTOPSA#(
 		.readEnable(linkReadEnable),.readAddress(linkReadAddress),
 		.readValid(linkReadValid),.readData(linkReadData),
 		.wdata(wdata2),.bdata(bdata2),.waddr(waddr2),.baddr(baddr2),
-		.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2));
+		.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2),
+		.arrayWeightLoad(saWeightLoad2),.arrayWeightRow(saWeightRow2),.arrayWeightData(saWeightData2),
+		.arrayInValid(saInValid2),.arrayInData(saInData2),
+		.arrayOutValid(saOutValid && busy2),.arrayOutData(saOutData));
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c2OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
@@ -195,12 +224,45 @@ module mnistBRAMTOPSA#(
 		.wWidth(8),.bWidth(8),
 		.wInitFile({parameterDir,"/classifier_w.mem"}),.bInitFile({parameterDir,"/classifier_b.mem"})) fcMemory(
 		.clk(clk),.waddr(fcWaddr),.baddr(fcBaddr),.wdata(fcWdata),.bdata(fcBdata));
-	fcCore#(.tile(fcTile),.inNum(784),
-		.dataWidth(8),.bWidth(8),.accWidth(32),.biasShift(4)) classifier(
+	//FC on the shared array: 9 inputs per array pixel, fcTile(5) of the 8 columns used.
+	fcCoreSA#(.tile(fcTile),.inNum(784),
+		.dataWidth(8),.bWidth(8),.accWidth(32),.biasShift(4),
+		.rows(saRows),.arrayCols(saCols),.arrayDataWidth(saDataWidth)) classifier(
 		.clk(clk),.rst(rst),.start(state==START_FC),
 		.requestEnable(fcRequestEnable),.requestIndex(fcRequestIndex),.inValid(fcInputValid),.inData(fcInput),
 		.wdata(fcWlane),.bdata(fcBlane),.waddr(fcWaddr),.baddr(fcBaddr),
-		.busy(busyFC),.done(doneFC),.outData(scores));
+		.busy(busyFC),.done(doneFC),.outData(scores),
+		.arrayWeightLoad(saWeightLoadFC),.arrayWeightRow(saWeightRowFC),.arrayWeightData(saWeightDataFC),
+		.arrayInValid(saInValidFC),.arrayInData(saInDataFC),
+		.arrayOutValid(saOutValid && busyFC),.arrayOutData(saOutData));
+
+	//##################################################
+	//Shared systolic array: connected to the layer that is running (only one is busy at a time).
+	always_comb begin
+		saWeightLoad =1'b0;
+		saWeightRow  ='0;
+		saWeightData ='0;
+		saInValid    =1'b0;
+		for(int r=0; r<saRows; r++) saInData[r] ='0;
+		if(busy1)begin
+			saWeightLoad =saWeightLoad1; saWeightRow =saWeightRow1; saWeightData =saWeightData1;
+			saInValid    =saInValid1;    saInData    =saInData1;
+		end
+		else if(busy2)begin
+			saWeightLoad =saWeightLoad2; saWeightRow =saWeightRow2; saWeightData =saWeightData2;
+			saInValid    =saInValid2;    saInData    =saInData2;
+		end
+		else if(busyFC)begin
+			saWeightLoad =saWeightLoadFC; saWeightRow =saWeightRowFC; saWeightData =saWeightDataFC;
+			saInValid    =saInValidFC;    saInData    =saInDataFC;
+		end
+	end
+
+	systolicArray#(.rows(saRows),.cols(saCols),.dataWidth(saDataWidth),.wWidth(8),.inSigned(1'b1)) sharedArray(
+		.clk(clk),.rst(rst),
+		.weightLoad(saWeightLoad),.weightRow(saWeightRow),.weightData(saWeightData),
+		.inValid(saInValid),.inData(saInData),
+		.outValid(saOutValid),.outData(saOutData));
 	argmaxPIP#(.width(32),.number(10)) classify(
 		.clk(clk),.rst(rst),.inValid((state==WAIT_FC) && doneFC),
 		.inData(scores),.outValid(maximumValid),.outIndex(maximumIndex));
