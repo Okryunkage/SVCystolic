@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-//Bit-exact comparison: fcInputReader+fcCore (reference) vs fcInputReader+fcLayer on a 9x8 array.
+//Bit-exact comparison: fcInputReader+fcCore (reference) vs fcInputReader+fcLayer on a 9x9 cialEEngine.
 //Random feature map (16x7x7, 8 lanes per word), random weights and biases; outData must match.
 module tb_fcLayer#(
 	parameter int TILE=5, IN_NUM=784, OUT_NUM=10,
@@ -18,9 +18,8 @@ module tb_fcLayer#(
 	localparam int memDepth   =((inChannels+lanes-1)/lanes)*inHeight*inWidth;
 	localparam int memAddrW   =$clog2(memDepth);
 	localparam int indexW     =$clog2(IN_NUM);
-	localparam int rows=9, cols=8;
-	localparam int arrayDataWidth =dataWidth+1;
-	localparam int psumWidth      =arrayDataWidth+1+wWidth+$clog2(rows)+1;
+	localparam int rows=9, cols=9;//cialEEngine is square
+	localparam int psumWidth      =dataWidth+wWidth+1+$clog2(rows)+1;
 
 	logic clk=0, rst=1;
 	always #5 clk=~clk;
@@ -65,12 +64,12 @@ module tb_fcLayer#(
 		.busy(refBusy), .done(refDone), .outData(refOut));
 
 	//########################################
-	//##     fcLayer + its own array       ##
+	//##   fcLayer + its own cialEEngine    ##
 	//########################################
-	wire                                     arrayWeightLoad, arrayInValid, arrayOutValid;
+	wire                                     arrayWeightLoad, arrayWeightBank, arrayInValid, arrayInBank, arrayInUnsigned, arrayOutValid;
 	wire         [($clog2(rows)-1):0]        arrayWeightRow;
 	wire signed  [(cols-1):0][(wWidth-1):0]  arrayWeightData;
-	wire signed  [(arrayDataWidth-1):0]      arrayInData[0:(rows-1)];
+	wire         [(dataWidth-1):0]           arrayInData[0:(rows-1)];
 	wire signed  [(psumWidth-1):0]           arrayOutData[0:(cols-1)];
 
 	fcLayer#(.tile(TILE), .inNum(IN_NUM), .outNum(OUT_NUM), .dataWidth(dataWidth), .bWidth(bWidth),
@@ -79,14 +78,14 @@ module tb_fcLayer#(
 		.requestEnable(saRequest), .requestIndex(saIndex), .inValid(saInValid), .inData(saInData),
 		.wdata(saWpipe[1]), .bdata(saBpipe[1]), .waddr(saWaddr), .baddr(saBaddr),
 		.busy(saBusy), .done(saDone), .outData(saOut),
-		.arrayWeightLoad(arrayWeightLoad), .arrayWeightRow(arrayWeightRow), .arrayWeightData(arrayWeightData),
-		.arrayInValid(arrayInValid), .arrayInData(arrayInData),
+		.arrayWeightLoad(arrayWeightLoad), .arrayWeightRow(arrayWeightRow), .arrayWeightData(arrayWeightData), .arrayWeightBank(arrayWeightBank),
+		.arrayInValid(arrayInValid), .arrayInBank(arrayInBank), .arrayInUnsigned(arrayInUnsigned), .arrayInData(arrayInData),
 		.arrayOutValid(arrayOutValid && saBusy), .arrayOutData(arrayOutData));
 
-	systolicArray#(.rows(rows), .cols(cols), .dataWidth(arrayDataWidth), .wWidth(wWidth), .inSigned(1'b1)) array(
+	cialEEngine#(.N(rows)) engine(
 		.clk(clk), .rst(rst),
-		.weightLoad(arrayWeightLoad), .weightRow(arrayWeightRow), .weightData(arrayWeightData),
-		.inValid(arrayInValid), .inData(arrayInData),
+		.weightLoad(arrayWeightLoad), .weightRow(arrayWeightRow), .weightBank(arrayWeightBank), .weightData(arrayWeightData),
+		.inValid(arrayInValid), .inBank(arrayInBank), .inUnsigned(arrayInUnsigned), .inData(arrayInData),
 		.outValid(arrayOutValid), .outData(arrayOutData));
 
 	//########################################

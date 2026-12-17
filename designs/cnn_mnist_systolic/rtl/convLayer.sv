@@ -1,8 +1,9 @@
 `timescale 1ns/1ps
 
 //Conv layer on a weight-stationary systolic array (same arithmetic as convCore, bit-exact).
-//The systolic array is NOT inside this module: it is shared with the other layers and connected
-//through the array* ports. Inputs are sent to the array as arrayDataWidth-bit signed values.
+//The array (cialEEngine) is NOT inside this module: it is shared with the other layers and connected
+//through the array* ports. Data goes to it as raw 8-bit values with arrayInUnsigned=!inSigned.
+//This layer always uses weight bank 0 and loads the next pass only after the array is empty.
 //
 //Array:  rows =kernelH*kernelW (one kernel position per row), cols =tile (one output channel per column).
 //Pass:   one (output tile, input channel) pair.
@@ -48,8 +49,7 @@ module convLayer#(
 	parameter int outDepth    =numTile*outHeight*outWidth,
 	parameter int outAddrW    =(outDepth>1)?$clog2(outDepth):1,
 
-	parameter int arrayDataWidth =dataWidth+1,//Shared array input: signed, one bit wider than the data
-	parameter int psumWidth   =arrayDataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1,//Must match the shared array
+	parameter int psumWidth   =dataWidth+wWidth+1+((rows>1)?$clog2(rows):0)+1,//Must match cialEEngine
 	parameter int rowIdxW     =(rows>1)?$clog2(rows):1)(
 	//##################################################
 	input       logic                                   clk, rst, start,
@@ -75,8 +75,11 @@ module convLayer#(
 	output wire logic                                   arrayWeightLoad,
 	output wire logic [(rowIdxW-1):0]                   arrayWeightRow,
 	output wire logic signed [(tile-1):0][(wWidth-1):0] arrayWeightData,
+	output wire logic                                   arrayWeightBank,
 	output wire logic                                   arrayInValid,
-	output wire logic signed [(arrayDataWidth-1):0]     arrayInData[0:(rows-1)],
+	output wire logic                                   arrayInBank,
+	output wire logic                                   arrayInUnsigned,
+	output wire logic        [(dataWidth-1):0]          arrayInData[0:(rows-1)],
 	input       logic                                   arrayOutValid,//Only while this core owns the array
 	input       logic signed [(psumWidth-1):0]          arrayOutData[0:(tile-1)]);
 	//##################################################
@@ -166,11 +169,6 @@ module convLayer#(
 		extendBias ={{(accWidth-bWidth){value[bWidth-1]}}, value};
 	endfunction
 
-	function automatic logic signed[(arrayDataWidth-1):0] extendInput(input logic[(dataWidth-1):0] value);
-		if(inSigned) extendInput =arrayDataWidth'($signed(value));
-		else         extendInput =arrayDataWidth'(value);
-	endfunction
-
 	function automatic logic signed[(accWidth-1):0] extendPsum(input logic signed[(psumWidth-1):0] value);
 		extendPsum ={{(accWidth-psumWidth){value[psumWidth-1]}}, value};
 	endfunction
@@ -194,9 +192,12 @@ module convLayer#(
 	assign arrayWeightLoad =weightLoad;
 	assign arrayWeightRow  =weightRowPIP[1];
 	assign arrayWeightData =wdata;
+	assign arrayWeightBank =1'b0;
 	assign arrayInValid    =windowValid;
+	assign arrayInBank     =1'b0;
+	assign arrayInUnsigned =!inSigned;//conv1 signed, conv2 unsigned
 	for(genvar r=0; r<rows; r=r+1)begin:ARRAY_INPUT
-		assign arrayInData[r] =extendInput(windowData[r]);//conv1 signed, conv2 unsigned
+		assign arrayInData[r] =windowData[r];
 	end
 	assign arrayValid =arrayOutValid;
 	for(genvar c=0; c<tile; c=c+1)begin:ARRAY_OUTPUT
@@ -418,8 +419,8 @@ module convLayer#(
 					$fatal(1,"convLayer psum lane %0d does not fit in %0d bits", lane, psumBufW);
 	end
 	initial begin
-		if(arrayDataWidth<dataWidth+1)
-			$fatal(1,"convLayer arrayDataWidth must hold the data as a signed value");
+		if(dataWidth!=8 || wWidth!=8)
+			$fatal(1,"convLayer on cialEEngine needs 8-bit data and weights");
 		if(tile<1 || outChannels<1 || outChannels%tile!=0)
 			$fatal(1,"convLayer requires complete output tiles");
 		if(strideH!=1 || strideW!=1 || padH!=(kernelH-1)/2 || padW!=(kernelW-1)/2 || kernelH%2==0 || kernelW%2==0)

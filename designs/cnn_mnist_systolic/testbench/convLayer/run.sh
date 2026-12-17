@@ -39,7 +39,11 @@ for name in "${names[@]}"; do
 		"$rtlDir/maxPool.sv" \
 		"$refDir/convInputReader.sv" \
 		"$refDir/convCore.sv" \
-		"$rtlDir/systolicArray.sv" \
+		"$rtlDir/cial/adder.v" \
+		"$rtlDir/cial/multiplier.v" \
+		"$rtlDir/cial/tree.v" \
+		"$rtlDir/cial/bka.v" \
+		"$rtlDir/cialEEngine.sv" \
 		"$rtlDir/convWindow.sv" \
 		"$rtlDir/convLayer.sv" \
 		"$simDir/xpm_memory_spram_sim.sv" \

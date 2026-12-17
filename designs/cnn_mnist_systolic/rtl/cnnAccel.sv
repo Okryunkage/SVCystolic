@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 
 //CNN accelerator (systolic version of mnistBRAMTOP in designs/cnn_mnist).
-//conv1, conv2 and FC all run on ONE shared 9x8 systolic array (sharedArray below):
+//conv1, conv2 and FC all run on ONE shared 9x9 cialEEngine (engine below: proposed PE + modified DiP path):
 //  conv1: convInputReader+convCore -> convLayer
 //  conv2: convInputReader+convCore -> convLayer
 //  FC   : fcCore                   -> fcLayer (fcInputReader is unchanged)
@@ -75,22 +75,30 @@ module cnnAccel#(
 	wire acceptedStart =(state==IDLE) && start && imgLoaded && !imgWriteEnable && !rst;
 
 	//Shared systolic array: 9 rows (3x3 kernel taps / 9 FC inputs) x 8 columns (output channels)
-	localparam int saRows      =9, saCols =8;
-	localparam int saDataWidth =9;//8-bit data extended to signed 9 bits (conv1 signed, conv2/FC unsigned)
-	localparam int saPsumWidth =saDataWidth+1+8+$clog2(saRows)+1;
-	localparam int saRowW      =$clog2(saRows);
-	logic                              saWeightLoad, saInValid;
+	//Shared cialEEngine: 9x9 (rows = 3x3 kernel taps / 9 FC inputs, columns = output channels)
+	localparam int saN         =9;
+	localparam int saPsumWidth =8+8+1+$clog2(saN)+1;
+	localparam int saRowW      =$clog2(saN);
+	logic                              saWeightLoad, saWeightBank, saInValid, saInBank, saInUnsigned;
 	logic[saRowW-1:0]                  saWeightRow;
-	logic signed[saCols-1:0][7:0]      saWeightData;
-	logic signed[saDataWidth-1:0]      saInData[0:saRows-1];
+	logic signed[saN-1:0][7:0]         saWeightData;
+	logic[7:0]                         saInData[0:saN-1];
 	wire                               saOutValid;
-	wire signed[saPsumWidth-1:0]       saOutData[0:saCols-1];
-	//Per-layer requests to the shared array
+	wire signed[saPsumWidth-1:0]       saOutData[0:saN-1];
+	wire signed[saPsumWidth-1:0]       saOutConv[0:tile-1];//Columns 0..7 for the conv layers
+	//Per-layer requests to the shared engine
 	wire                               saWeightLoad1, saWeightLoad2, saWeightLoadFC;
+	wire                               saWeightBank1, saWeightBank2, saWeightBankFC;
 	wire[saRowW-1:0]                   saWeightRow1, saWeightRow2, saWeightRowFC;
-	wire signed[saCols-1:0][7:0]       saWeightData1, saWeightData2, saWeightDataFC;
+	wire signed[tile-1:0][7:0]         saWeightData1, saWeightData2;//conv: 8 columns
+	wire signed[saN-1:0][7:0]          saWeightDataFC;
 	wire                               saInValid1, saInValid2, saInValidFC;
-	wire signed[saDataWidth-1:0]       saInData1[0:saRows-1], saInData2[0:saRows-1], saInDataFC[0:saRows-1];
+	wire                               saInBank1, saInBank2, saInBankFC;
+	wire                               saInUnsigned1, saInUnsigned2, saInUnsignedFC;
+	wire[7:0]                          saInData1[0:saN-1], saInData2[0:saN-1], saInDataFC[0:saN-1];
+	for(genvar c=0; c<tile; c=c+1)begin:CONV_COLUMNS
+		assign saOutConv[c] =saOutData[c];
+	end
 
 	//Conv1 internal signals
 	wire[c1WAddrW-1:0] waddr1;
@@ -171,9 +179,9 @@ module cnnAccel#(
 		.readValid(imageReadValid),.readData(imageReadData),
 		.wdata(wdata1),.bdata(bdata1),.waddr(waddr1),.baddr(baddr1),
 		.busy(busy1),.done(done1),.outWriteEnable(outWriteEnable1),.outWriteAddress(outWriteAddress1),.outData(outData1),
-		.arrayWeightLoad(saWeightLoad1),.arrayWeightRow(saWeightRow1),.arrayWeightData(saWeightData1),
-		.arrayInValid(saInValid1),.arrayInData(saInData1),
-		.arrayOutValid(saOutValid && busy1),.arrayOutData(saOutData));
+		.arrayWeightLoad(saWeightLoad1),.arrayWeightRow(saWeightRow1),.arrayWeightData(saWeightData1),.arrayWeightBank(saWeightBank1),
+		.arrayInValid(saInValid1),.arrayInBank(saInBank1),.arrayInUnsigned(saInUnsigned1),.arrayInData(saInData1),
+		.arrayOutValid(saOutValid && busy1),.arrayOutData(saOutConv));
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c1OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
@@ -200,9 +208,9 @@ module cnnAccel#(
 		.readValid(linkReadValid),.readData(linkReadData),
 		.wdata(wdata2),.bdata(bdata2),.waddr(waddr2),.baddr(baddr2),
 		.busy(busy2),.done(done2),.outWriteEnable(outWriteEnable2),.outWriteAddress(outWriteAddress2),.outData(outData2),
-		.arrayWeightLoad(saWeightLoad2),.arrayWeightRow(saWeightRow2),.arrayWeightData(saWeightData2),
-		.arrayInValid(saInValid2),.arrayInData(saInData2),
-		.arrayOutValid(saOutValid && busy2),.arrayOutData(saOutData));
+		.arrayWeightLoad(saWeightLoad2),.arrayWeightRow(saWeightRow2),.arrayWeightData(saWeightData2),.arrayWeightBank(saWeightBank2),
+		.arrayInValid(saInValid2),.arrayInBank(saInBank2),.arrayInUnsigned(saInUnsigned2),.arrayInData(saInData2),
+		.arrayOutValid(saOutValid && busy2),.arrayOutData(saOutConv));
 	xpm_memory_spram#(
 		.ADDR_WIDTH_A(c2OutAddrW),.BYTE_WRITE_WIDTH_A(wordWidth),.ECC_MODE("no_ecc"),
 		.MEMORY_INIT_FILE("none"),.MEMORY_INIT_PARAM("0"),.MEMORY_PRIMITIVE("block"),
@@ -227,41 +235,40 @@ module cnnAccel#(
 	//FC on the shared array: 9 inputs per array pixel, fcTile(5) of the 8 columns used.
 	fcLayer#(.tile(fcTile),.inNum(784),
 		.dataWidth(8),.bWidth(8),.accWidth(32),.biasShift(4),
-		.rows(saRows),.arrayCols(saCols),.arrayDataWidth(saDataWidth)) classifier(
+		.rows(saN),.arrayCols(saN)) classifier(
 		.clk(clk),.rst(rst),.start(state==START_FC),
 		.requestEnable(fcRequestEnable),.requestIndex(fcRequestIndex),.inValid(fcInputValid),.inData(fcInput),
 		.wdata(fcWlane),.bdata(fcBlane),.waddr(fcWaddr),.baddr(fcBaddr),
 		.busy(busyFC),.done(doneFC),.outData(scores),
-		.arrayWeightLoad(saWeightLoadFC),.arrayWeightRow(saWeightRowFC),.arrayWeightData(saWeightDataFC),
-		.arrayInValid(saInValidFC),.arrayInData(saInDataFC),
+		.arrayWeightLoad(saWeightLoadFC),.arrayWeightRow(saWeightRowFC),.arrayWeightData(saWeightDataFC),.arrayWeightBank(saWeightBankFC),
+		.arrayInValid(saInValidFC),.arrayInBank(saInBankFC),.arrayInUnsigned(saInUnsignedFC),.arrayInData(saInDataFC),
 		.arrayOutValid(saOutValid && busyFC),.arrayOutData(saOutData));
 
 	//##################################################
-	//Shared systolic array: connected to the layer that is running (only one is busy at a time).
+	//Shared cialEEngine: connected to the layer that is running (only one is busy at a time).
+	//The conv layers drive 8 weight columns; column 8 gets zero weights.
 	always_comb begin
-		saWeightLoad =1'b0;
-		saWeightRow  ='0;
-		saWeightData ='0;
-		saInValid    =1'b0;
-		for(int r=0; r<saRows; r++) saInData[r] ='0;
+		saWeightLoad =1'b0;  saWeightBank =1'b0;  saWeightRow ='0;  saWeightData ='0;
+		saInValid    =1'b0;  saInBank     =1'b0;  saInUnsigned =1'b0;
+		for(int r=0; r<saN; r++) saInData[r] ='0;
 		if(busy1)begin
-			saWeightLoad =saWeightLoad1; saWeightRow =saWeightRow1; saWeightData =saWeightData1;
-			saInValid    =saInValid1;    saInData    =saInData1;
+			saWeightLoad =saWeightLoad1; saWeightBank =saWeightBank1; saWeightRow =saWeightRow1; saWeightData ={8'sd0,saWeightData1};
+			saInValid    =saInValid1;    saInBank     =saInBank1;     saInUnsigned =saInUnsigned1; saInData =saInData1;
 		end
 		else if(busy2)begin
-			saWeightLoad =saWeightLoad2; saWeightRow =saWeightRow2; saWeightData =saWeightData2;
-			saInValid    =saInValid2;    saInData    =saInData2;
+			saWeightLoad =saWeightLoad2; saWeightBank =saWeightBank2; saWeightRow =saWeightRow2; saWeightData ={8'sd0,saWeightData2};
+			saInValid    =saInValid2;    saInBank     =saInBank2;     saInUnsigned =saInUnsigned2; saInData =saInData2;
 		end
 		else if(busyFC)begin
-			saWeightLoad =saWeightLoadFC; saWeightRow =saWeightRowFC; saWeightData =saWeightDataFC;
-			saInValid    =saInValidFC;    saInData    =saInDataFC;
+			saWeightLoad =saWeightLoadFC; saWeightBank =saWeightBankFC; saWeightRow =saWeightRowFC; saWeightData =saWeightDataFC;
+			saInValid    =saInValidFC;    saInBank     =saInBankFC;     saInUnsigned =saInUnsignedFC; saInData =saInDataFC;
 		end
 	end
 
-	systolicArray#(.rows(saRows),.cols(saCols),.dataWidth(saDataWidth),.wWidth(8),.inSigned(1'b1)) sharedArray(
+	cialEEngine#(.N(saN)) engine(
 		.clk(clk),.rst(rst),
-		.weightLoad(saWeightLoad),.weightRow(saWeightRow),.weightData(saWeightData),
-		.inValid(saInValid),.inData(saInData),
+		.weightLoad(saWeightLoad),.weightRow(saWeightRow),.weightBank(saWeightBank),.weightData(saWeightData),
+		.inValid(saInValid),.inBank(saInBank),.inUnsigned(saInUnsigned),.inData(saInData),
 		.outValid(saOutValid),.outData(saOutData));
 	argmaxPIP#(.width(32),.number(10)) classify(
 		.clk(clk),.rst(rst),.inValid((state==WAIT_FC) && doneFC),

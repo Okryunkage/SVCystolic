@@ -1,17 +1,17 @@
 `timescale 1ns/1ps
 
-//FC layer on the shared weight-stationary systolic array (same result as fcCore, bit-exact).
+//FC layer on the shared cialEEngine (same result as fcCore, bit-exact).
 //
-//Mapping: array row r  = input index chunk*rows+r (rows consecutive inputs per chunk)
+//Mapping: tap k        = input index chunk*rows+k (rows consecutive inputs per chunk)
 //         array column = output neuron tileIndex*tile+column (columns tile..arrayCols-1 stay zero)
 //One chunk = one "pixel" of the array: rows inputs in, tile column sums out.
 //
 //Every clock one input index is requested from fcInputReader and one weight word from paramMEM
 //(same layout and 2-clock latency as fcCore). Both responses arrive together:
-//  - the input goes to inputStage[row]; after the last row the chunk enters the array
-//  - the weight row waits weightDelay clocks and is then loaded into the array, just before
-//    this chunk reaches that row and just after the previous chunk has left it
-//So weights are replaced while the array keeps running: one chunk every rows clocks,
+//  - the input goes to inputStage[k]; after the last tap the chunk enters the array
+//  - the weight word is written at once into the chunk's weight bank (fillBank)
+//Chunks alternate between the two weight banks of cialEEngine: while chunk n runs on one bank,
+//chunk n+1's weights fill the other. The array never stops: one chunk every rows clocks,
 //tile MACs per clock, the same rate as fcCore (both are limited by one weight word per clock).
 //Column sums are added to the bias in accumulator[]; outData is written once per tile.
 module fcLayer#(
@@ -21,8 +21,7 @@ module fcLayer#(
 	parameter bit inSigned=1'b0,
 
 	parameter int rows=9, arrayCols=8,//Shared systolic array size
-	parameter int arrayDataWidth =dataWidth+1,
-	parameter int psumWidth  =arrayDataWidth+1+wWidth+((rows>1)?$clog2(rows):0)+1,//Must match the shared array
+	parameter int psumWidth  =dataWidth+wWidth+1+((rows>1)?$clog2(rows):0)+1,//Must match cialEEngine
 	parameter int rowIdxW    =(rows>1)?$clog2(rows):1,
 
 	parameter int numTile =(outNum+tile-1)/tile,
@@ -53,8 +52,11 @@ module fcLayer#(
 	output wire logic                                        arrayWeightLoad,
 	output wire logic [(rowIdxW-1):0]                        arrayWeightRow,
 	output wire logic signed [(arrayCols-1):0][(wWidth-1):0] arrayWeightData,
+	output wire logic                                        arrayWeightBank,
 	output wire logic                                        arrayInValid,
-	output wire logic signed [(arrayDataWidth-1):0]          arrayInData[0:(rows-1)],
+	output wire logic                                        arrayInBank,
+	output wire logic                                        arrayInUnsigned,
+	output wire logic        [(dataWidth-1):0]               arrayInData[0:(rows-1)],
 	input       logic                                        arrayOutValid,//Only while this core owns the array
 	input       logic signed [(psumWidth-1):0]               arrayOutData[0:(arrayCols-1)]);
 	//##################################################
@@ -63,7 +65,6 @@ module fcLayer#(
 	localparam int totalTerms  =chunks*rows;//Requests per tile, including the zero padding of the last chunk
 	localparam int termW       =(totalTerms>1)?$clog2(totalTerms):1;
 	localparam int chunkW      =(chunks>1)?$clog2(chunks):1;
-	localparam int weightDelay =rows-1;//Clocks between a weight response and its load (see header)
 
 	typedef enum logic[3:0]
 		{IDLE,BIAS_REQ,BIAS_WAIT0,BIAS_WAIT1,BIAS_LOAD,WEIGHT_RUN,WRITE_RESULT,FINISH} state_t;
@@ -94,19 +95,13 @@ module fcLayer#(
 	//########################################
 	//##          Array input side          ##
 	//########################################
-	logic signed [(arrayDataWidth-1):0] inputStage[0:(rows-1)];//Inputs of the chunk being collected, one per row
+	logic        [(dataWidth-1):0]      inputStage[0:(rows-1)];//Inputs of the chunk being collected, one per tap
 	logic                               pixelValid;//inputStage holds a complete chunk: send it into the array this clock
-	logic        [(weightDelay-1):0]    delayValid;//Weight rows waiting to be loaded
-	logic        [(rowIdxW-1):0]        delayRow[0:(weightDelay-1)];
-	logic signed [(arrayCols-1):0][(wWidth-1):0] delayWeight[0:(weightDelay-1)];
+	logic                               pixelBank;//Weight bank of that chunk
+	logic                               fillBank;//Weight bank being filled for the chunk being collected
 	logic signed [(arrayCols-1):0][(wWidth-1):0] responseWeight;//wdata padded to arrayCols (zero for padding inputs)
 
 	//##################################################
-	function automatic logic signed[(arrayDataWidth-1):0] extendInput(input logic[(dataWidth-1):0] value);
-		if(inSigned) extendInput =arrayDataWidth'($signed(value));
-		else         extendInput =arrayDataWidth'(value);
-	endfunction
-
 	function automatic logic signed[(accWidth-1):0] extendBias(input logic[(bWidth-1):0] value);
 		extendBias ={{(accWidth-bWidth){value[bWidth-1]}}, value};
 	endfunction
@@ -128,34 +123,37 @@ module fcLayer#(
 	assign requestIndex  =indexW'(issueTerm);
 
 	//Shared array connection
-	assign arrayWeightLoad =delayValid[weightDelay-1] && !rst;
-	assign arrayWeightRow  =delayRow[weightDelay-1];
-	assign arrayWeightData =delayWeight[weightDelay-1];
+	//Weight words go straight into the bank of the chunk being collected.
+	assign arrayWeightLoad =weightValid[1] && (state==WEIGHT_RUN) && !rst;
+	assign arrayWeightRow  =rowPIP[1];
+	assign arrayWeightData =responseWeight;
+	assign arrayWeightBank =fillBank;
 	assign arrayInValid    =pixelValid && !rst;
+	assign arrayInBank     =pixelBank;
+	assign arrayInUnsigned =!inSigned;
 	for(genvar r=0; r<rows; r=r+1)begin:ARRAY_INPUT
 		assign arrayInData[r] =inputStage[r];
 	end
 
 	//##################################################
-	//Weight delay line and chunk collection: run whenever responses arrive.
+	//Chunk collection and bank alternation: run whenever responses arrive.
+	//Bank reuse is safe: chunk n's words are written in the rows clocks before it enters, and chunk n-2
+	//(the last user of that bank) left the array's bottom row one clock before the first of them.
 	always_ff@(posedge clk)begin
 		if(rst)begin
-			{delayValid,pixelValid} <='0;
-			for(int d=0; d<weightDelay; d++) {delayRow[d],delayWeight[d]} <='0;
+			{pixelValid,pixelBank,fillBank} <='0;
 			for(int r=0; r<rows; r++) inputStage[r] <='0;
 		end
 		else begin
 			pixelValid <=1'b0;
-			delayValid <={delayValid[(weightDelay-2):0],(weightValid[1] && state==WEIGHT_RUN)};
-			delayRow[0]    <=rowPIP[1];
-			delayWeight[0] <=responseWeight;
-			for(int d=1; d<weightDelay; d++)begin
-				delayRow[d]    <=delayRow[d-1];
-				delayWeight[d] <=delayWeight[d-1];
-			end
+			if(state==BIAS_LOAD) fillBank <=1'b0;//New tile: the array is empty
 			if(weightValid[1] && state==WEIGHT_RUN)begin
-				inputStage[rowPIP[1]] <=termPIP[1]?extendInput(inData):'0;
-				if(int'(rowPIP[1])==rows-1) pixelValid <=1'b1;//Chunk complete: enters the array next clock
+				inputStage[rowPIP[1]] <=termPIP[1]?inData:'0;
+				if(int'(rowPIP[1])==rows-1)begin//Chunk complete: enters the array next clock
+					pixelValid <=1'b1;
+					pixelBank  <=fillBank;
+					fillBank   <=~fillBank;
+				end
 			end
 		end
 	end
@@ -250,7 +248,7 @@ module fcLayer#(
 	initial begin
 		if(tile<1 || tile>arrayCols || rows<2 || inNum<1 || outNum<1)
 			$fatal(1,"Invalid fcLayer parameters");
-		if(arrayDataWidth<dataWidth+1 || accWidth<psumWidth+$clog2(chunks)+1 || bWidth+biasShift>accWidth)
+		if(dataWidth!=8 || wWidth!=8 || accWidth<psumWidth+$clog2(chunks)+1 || bWidth+biasShift>accWidth)
 			$fatal(1,"Invalid fcLayer arithmetic widths");
 	end
 	`endif

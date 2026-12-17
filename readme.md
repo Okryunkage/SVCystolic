@@ -29,7 +29,7 @@ accelerators intended for simulation and FPGA implementation.
 │   └── rng/             # Ring-oscillator TRNG and stochastic number generators
 ├── designs/             # Complete accelerators
 │   ├── cnn_mnist/       # MNIST CNN with MC-dropout (original convCore)
-│   ├── cnn_mnist_systolic/ # Same CNN, all layers on one shared systolic array (self-contained copy)
+│   ├── cnn_mnist_systolic/ # Same CNN, all layers on one cialEEngine (self-contained copy)
 │   └── mlp_mnist/       # MNIST MLP RTL and testbenches
 ├── boards/              # Board-specific tops, constraints and memory setups
 │   ├── nexysA7/         # Nexys A7-100T
@@ -45,7 +45,7 @@ accelerators intended for simulation and FPGA implementation.
 | `ip/uart/` | UART development versions and their testbenches (the released versions live in `common/rtl/`) |
 | `ip/rng/` | Ring Oscillator–based True Random Number Generator and SNG blocks |
 | `designs/cnn_mnist/` | SystemVerilog MNIST CNN accelerator (conv–pool ×2 + FC) with UART host interface and MC-dropout channel masks |
-| `designs/cnn_mnist_systolic/` | The same CNN with conv1, conv2 and FC all computed on one shared 9×8 weight-stationary systolic array (`convLayer`, `fcLayer`); all needed files are copied into the folder |
+| `designs/cnn_mnist_systolic/` | The same CNN with conv1, conv2 and FC all computed on one shared 9×9 `cialEEngine`: the proposed carry-save Booth/Dadda PE with the modified DiP input path (stride N/2+1); all needed files are copied into the folder |
 | `designs/mlp_mnist/` | MNIST MLP RTL and testbenches |
 | `boards/` | Per-board FPGA designs (`rtl/<design>/`), constraints, memory setups and board testbenches |
 | `models/` | Neural-network models, quantization and parameter export tools |

@@ -19,7 +19,11 @@ verilator \
 	-o sim_fcLayer \
 	"$rtlDir/fcInputReader.sv" \
 	"$refDir/fcCore.sv" \
-	"$rtlDir/systolicArray.sv" \
+	"$rtlDir/cial/adder.v" \
+	"$rtlDir/cial/multiplier.v" \
+	"$rtlDir/cial/tree.v" \
+	"$rtlDir/cial/bka.v" \
+	"$rtlDir/cialEEngine.sv" \
 	"$rtlDir/fcLayer.sv" \
 	"$currentDir/tb_fcLayer.sv" > "$buildDir/build.log" 2>&1 || { tail -30 "$buildDir/build.log"; exit 1; }
 
