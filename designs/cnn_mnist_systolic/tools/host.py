@@ -82,9 +82,26 @@ def checkReply(params, image, reply):
 #########################################
 ##            Serial  link             ##
 #########################################
+def findPort():
+    """Pick the Nexys A7 USB-UART (FTDI/Digilent) when exactly one candidate is present."""
+    from serial.tools import list_ports
+    ports = list(list_ports.comports())
+    for p in ports:
+        print(f"  found {p.device}: {p.description} ({p.manufacturer}, {p.hwid})")
+    candidates = [p.device for p in ports if "0403:" in (p.hwid or "").upper()
+                  or "FTDI" in f"{p.manufacturer} {p.description}".upper()
+                  or "DIGILENT" in f"{p.manufacturer} {p.description}".upper()]
+    if len(candidates) != 1:
+        raise SystemExit(f"--port auto: expected one FTDI/Digilent port, found {candidates or 'none'}; pass --port COMx")
+    print(f"  using {candidates[0]}")
+    return candidates[0]
+
+
 class Board:
     def __init__(self, port, timeout=2.0):
         import serial  # pyserial
+        if port == "auto":
+            port = findPort()
         self.link = serial.Serial(port, BAUD, timeout=timeout)
         time.sleep(0.1)
         self.link.reset_input_buffer()
@@ -124,7 +141,7 @@ def asciiImage(pixels):
 
 def main():
     parser = argparse.ArgumentParser(description="Nexys A7 cnnAccel test over UART")
-    parser.add_argument("--port", required=True, help="COM port of the Nexys A7 USB-UART, e.g. COM5 or /dev/ttyUSB1")
+    parser.add_argument("--port", required=True, help="COM port of the Nexys A7 USB-UART (COM5, /dev/ttyUSB1) or auto")
     parser.add_argument("--params", type=Path, default=golden.defaultParams)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--mnist", type=Path, help="Folder with the MNIST t10k idx files")
