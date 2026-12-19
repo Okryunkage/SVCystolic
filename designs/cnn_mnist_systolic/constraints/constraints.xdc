@@ -47,10 +47,11 @@ set_property PACKAGE_PIN U16 [get_ports {led[7]}]
 ##            RNG           ##
 ##############################
 
-set roNets [get_nets -hier -filter {NAME =~ *rngSource/GEN_RO*}]
+set roNets [get_nets -hier -filter {NAME =~ *maskGenerator/rng/GEN_RO*}]
 # Only intentionally preserved RO loops are allowed. No CNN loop is waived.
+# Instance path: cnnTop/nn(cnnAccel)/maskGenerator(dropChannelMask)/rng(rngSource)/GEN_RO[*].uRO
 set_property ALLOW_COMBINATORIAL_LOOPS TRUE $roNets
-set_false_path -to [get_pins -hier -filter {NAME =~ *rngSource/sampleMeta_reg*/D}]
+set_false_path -to [get_pins -hier -filter {NAME =~ *maskGenerator/rng/sampleMeta_reg*/D}]
 # Asynchronous oscillator outputs terminate at the first sampling stage.
 
 ##############################

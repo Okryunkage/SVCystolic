@@ -20,6 +20,7 @@ verilator \
 	--timing \
 	-j "${BUILD_JOBS:-4}" \
 	-Wno-fatal -Wno-lint -Wno-style \
+	+define+RNG_SIMULATION \
 	--top-module tb_cnnAccel \
 	--Mdir "$buildDir" \
 	-o sim_cnnAccel \
@@ -39,6 +40,7 @@ verilator \
 	"$rtlDir/fcInputReader.sv" \
 	"$refDir/fcCore.sv" \
 	"$rtlDir/fcLayer.sv" \
+	"$rtlDir/rng/rngSource.sv" \
 	"$rtlDir/rng/sng_lut.v" \
 	"$rtlDir/rng/sng_mux.v" \
 	"$rtlDir/dropChannelMask.sv" \

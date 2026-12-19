@@ -39,3 +39,8 @@ Thumbs.db
 
 # Vivado simulation database
 *.pb
+
+# FPGA build outputs (designs/*/fpga/build)
+fpga/build/
+*.dcp
+*.bit

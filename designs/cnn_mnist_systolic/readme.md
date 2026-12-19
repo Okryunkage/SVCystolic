@@ -51,7 +51,10 @@ cnnTop (보드 top)
 | `rtl/convLayer.sv` | **새 파일.** conv 레이어 제어 (가중치 로드 → 윈도우 스트리밍 → 누산 → requant/mask/maxPool) |
 | `rtl/fcLayer.sv` | **새 파일.** FC 레이어 제어 (입력 9개 묶음, 가중치 bank를 번갈아 채움) |
 | 나머지 `rtl/*.sv` | 원본을 그대로 복사 (`maxPool`, `paramMEM`, `fcInputReader`, `functions`, …) |
-| `rtl/rng/` | `ip/rng/rtl`을 그대로 복사 |
+| `rtl/rng/` | `ip/rng/rtl`을 그대로 복사. `rngSource.sv`만 새 파일 (RO 13개 → 2단 동기화 → XOR, `dropChannelMask`의 난수원) |
+| `data/mcdc_int8_fixed/` | 학습된 파라미터 `.mem` 6개 (`tools/exportParams.py`로 생성) |
+| `tools/` | `exportParams.py` (.pt → .mem, PyTorch 불필요), `golden.py` (하드웨어와 비트 단위로 같은 정수 모델), `host.py` (PC에서 보드 테스트) |
+| `fpga/` | `build.tcl` (bitstream 생성), `program.tcl` (보드에 쓰기). 결과는 `fpga/build/` |
 | `testbench/reference/` | 원본 `convCore`, `convInputReader`, `fcCore`. **합성에는 쓰지 않고** 비교 테스트의 기준으로만 사용 |
 | `constraints/constraints.xdc` | 원본과 같음 |
 | `sim/` | 시뮬레이션 전용 모델 (`xpm_memory_spram_sim.sv`, `LUT6_sim.v`). 합성에는 넣지 않음 |
@@ -72,9 +75,35 @@ testbench/cialEEngine/run.sh  # PE 전수 검사 (가중치 256 × 입력 256 ×
 testbench/convLayer/run.sh    # convLayer vs 원본 convCore, 비트 단위 비교 (conv1, conv2, 기타 형태)
 testbench/fcLayer/run.sh      # fcLayer vs 원본 fcCore, 비트 단위 비교
 testbench/cnnAccel/run.sh     # 원본 mnistBRAMTOP vs cnnAccel 전체 추론 (결정적 + MC)
+testbench/cnnTop/run.sh       # 보드 전체(cnnTop)를 UART로 구동, 학습 파라미터 사용, 응답을 golden.py와 비교
 ```
 
 `cnnAccel` 테스트만 비교 기준으로 `designs/cnn_mnist/rtl/mnistBRAMTOP.sv`를 함께 읽습니다.
+
+## Nexys A7-100T에서 테스트
+
+Windows PowerShell 기준입니다. 저장소는 Windows 드라이브에 두세요 (Vivado는 `\\wsl$` 경로를 잘 못 다룹니다).
+
+```powershell
+git clone -b rev2 https://github.com/Okryunkage/SVCystolic C:\work\SVCystolic
+cd C:\work\SVCystolic
+
+# 1. bitstream (합성 + 배치배선, 수십 분)
+vivado -mode batch -source designs/cnn_mnist_systolic/fpga/build.tcl
+# 2. 보드에 쓰기 (USB 연결, 전원 ON)
+vivado -mode batch -source designs/cnn_mnist_systolic/fpga/program.tcl
+# 3. PC에서 테스트 (장치 관리자에서 Nexys A7의 COM 포트 번호 확인)
+pip install numpy pyserial
+python designs/cnn_mnist_systolic/tools/host.py --port COM5 --sample
+python designs/cnn_mnist_systolic/tools/host.py --port COM5 --mnist <MNIST 폴더> --count 1000 --mc 5
+```
+
+- `build.tcl`은 끝에 WNS/WHS를 출력합니다. 음수면 100 MHz 타이밍이 안 맞은 것이니 `fpga/build/timing_summary.rpt`를 확인하세요.
+- `host.py`는 보드의 모든 응답(점수 10개, 예측, MC 마스크)을 `golden.py`와 비트 단위로 비교하고, MNIST 라벨로 정확도를 출력합니다.
+- MNIST 폴더는 `t10k-images-idx3-ubyte`, `t10k-labels-idx1-ubyte`(.gz도 가능)가 들어 있는 곳이면 됩니다 (torchvision의 `MNIST/raw`).
+- 보드 LED: `led[7:4]` 예측 숫자, `led[3]` 오류, `led[2]` 결과 유효, `led[1]` 계산 중, `led[0]` 수신 중. 리셋은 CPU RESET 버튼.
+- 학습 모델을 바꾸면 `python tools/exportParams.py --model <.pt>`로 `.mem`을 다시 만든 뒤 다시 빌드합니다.
+- MC dropout 확률은 RTL 고정값 2/16, 3/16입니다 (학습 시 0.1, 0.2에 가장 가까운 4비트 값).
 
 ## Vivado
 
@@ -83,4 +112,4 @@ source <repo>/scripts/vivadoAddSources.tcl
 addSources designs/cnn_mnist_systolic/files.f
 ```
 
-top 모듈은 `cnnTop`입니다. `dropChannelMask`가 쓰는 `rngSource` 모듈은 아직 저장소에 없습니다.
+top 모듈은 `cnnTop`입니다. GUI 프로젝트에서는 `data/mcdc_int8_fixed/*.mem`도 추가하고, `cnnTop`의 `parameterDir`을 그 폴더의 절대 경로로 지정하세요.

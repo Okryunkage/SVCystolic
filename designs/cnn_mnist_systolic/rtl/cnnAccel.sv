@@ -168,7 +168,7 @@ module cnnAccel#(
 	paramMEM#(.tile(tile),.inChannels(1),.outChannels(8),.kernelH(3),.kernelW(3),.wWidth(8),.bWidth(8),
 		.wInitFile({parameterDir,"/conv1_w.mem"}),.bInitFile({parameterDir,"/conv1_b.mem"})) conv1Memory(
 		.clk(clk),.waddr(waddr1),.baddr(baddr1),.wdata(wdata1),.bdata(bdata1));
-	//9x8 systolic array; reads the image memory directly in raster order (no convInputReader).
+	//Shared cialEEngine; reads the image memory directly in raster order (no convInputReader).
 	convLayer#(.tile(tile),.inChannels(1),.outChannels(8),.inHeight(28),.inWidth(28),
 		.kernelH(3),.kernelW(3),.inputLanes(1),
 		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),
@@ -197,7 +197,7 @@ module cnnAccel#(
 	paramMEM#(.tile(tile),.inChannels(8),.outChannels(16),.kernelH(3),.kernelW(3),.wWidth(8),.bWidth(8),
 		.wInitFile({parameterDir,"/conv2_w.mem"}),.bInitFile({parameterDir,"/conv2_b.mem"})) conv2Memory(
 		.clk(clk),.waddr(waddr2),.baddr(baddr2),.wdata(wdata2),.bdata(bdata2));
-	//Same 9x8 array; one pass per input channel (8 passes per output tile).
+	//Same engine; one pass per input channel (8 passes per output tile).
 	convLayer#(.tile(tile),.inChannels(8),.outChannels(16),.inHeight(14),.inWidth(14),
 		.kernelH(3),.kernelW(3),.inputLanes(tile),
 		.dataWidth(8),.wWidth(8),.bWidth(8),.accWidth(32),.actWidth(8),

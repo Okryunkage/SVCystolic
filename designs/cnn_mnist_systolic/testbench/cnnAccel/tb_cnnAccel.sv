@@ -1,25 +1,6 @@
 `timescale 1ns/1ps
 
-//Simulation-only rngSource: xorshift32, one bit per clock.
-//The repository has no rngSource module (dropChannelMask instantiates one), so the
-//testbench supplies this model. Both instances start from the same state.
-module rngSource(
-	input  logic clk, rst,
-	output logic randomBit,
-	output logic randomValid);
-	logic[31:0] state;
-	assign randomBit   =state[0];
-	assign randomValid =!rst;
-	always_ff@(posedge clk)begin
-		if(rst) state <=32'h1234_5678;
-		else begin
-			state <=state^(state<<13);
-			state <=(state^(state<<13))^((state^(state<<13))>>17)^
-				(((state^(state<<13))^((state^(state<<13))>>17))<<5);
-		end
-	end
-endmodule
-
+//rngSource comes from rtl/rng/rngSource.sv compiled with RNG_SIMULATION (xorshift32).
 //End-to-end check: original mnistBRAMTOP (convCore) vs cnnAccel (convLayer).
 //Same random image and parameter files; scores, prediction and masks must match exactly.
 module tb_cnnAccel#(

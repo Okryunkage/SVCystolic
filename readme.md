@@ -45,7 +45,7 @@ accelerators intended for simulation and FPGA implementation.
 | `ip/uart/` | UART development versions and their testbenches (the released versions live in `common/rtl/`) |
 | `ip/rng/` | Ring Oscillator–based True Random Number Generator and SNG blocks |
 | `designs/cnn_mnist/` | SystemVerilog MNIST CNN accelerator (conv–pool ×2 + FC) with UART host interface and MC-dropout channel masks |
-| `designs/cnn_mnist_systolic/` | The same CNN with conv1, conv2 and FC all computed on one shared 9×9 `cialEEngine`: the proposed carry-save Booth/Dadda PE with the modified DiP input path (stride N/2+1); all needed files are copied into the folder |
+| `designs/cnn_mnist_systolic/` | The same CNN with conv1, conv2 and FC all computed on one shared 9×9 `cialEEngine`: the proposed carry-save Booth/Dadda PE with the modified DiP input path (stride N/2+1); all needed files are copied into the folder. Includes the trained parameters and a Nexys A7-100T flow (`fpga/build.tcl`, `tools/host.py`) |
 | `designs/mlp_mnist/` | MNIST MLP RTL and testbenches |
 | `boards/` | Per-board FPGA designs (`rtl/<design>/`), constraints, memory setups and board testbenches |
 | `models/` | Neural-network models, quantization and parameter export tools |
